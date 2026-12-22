@@ -5,7 +5,7 @@ Commit messages cite identifiers like `DE-F1`. This is what they refer to.
 Nine audit passes and the workspace sweeps. Each pass was run against one
 assigned perspective and nothing else.
 
-**140 findings, 112 closed, 28 open**, across the 9 perspectives that produced them.
+**141 findings, 113 closed, 28 open**, across the 9 perspectives that produced them and one method borrowed from outside.
 
 Held to the workspace queue this project is built from by
 `tools/check-audit-status.mjs`, which fails if a row here says anything the
@@ -207,9 +207,12 @@ queue does not.
 
 Not a perspective and not an agent. Findings raised against this project while
 a class found somewhere else in the workspace was being swept across all eight,
-kept here because commit messages cite them like any other.
+kept here because commit messages cite them like any other. `TLMIN-F1` is one of
+those: chunkline drew 19 rules in the wrong place from the decoder statefulness
+this project had already named, and sweeping that class across the workspace is
+what asked whether anything here held the word "smallest".
 
-11 findings, 6 closed.
+12 findings, 7 closed.
 
 | id | severity | status | finding |
 |---|---|---|---|
@@ -224,3 +227,17 @@ kept here because commit messages cite them like any other.
 | `TFOR-F1` | low | open | Whether a fractured token chip survives forced colours has not been measured |
 | `TPRE-F1` | low | fixed, tick 165 | npm run verify started a server and handed the same missing browser to every gate in turn |
 | `TFF-F1` | low | fixed, tick 226 | npm run capture resolves ffmpeg off PATH and asks for it only after the browser has launched |
+
+## Borrowed method, 2026-12-22: the word "smallest" was not held by anything
+
+`segment` is documented as returning the smallest runs of tokens whose bytes form whole characters, and the fracture count this page leads with is the number of runs longer than one token. Nothing asserted the word "smallest". `check:segments` pins the fracture count per encoding against a table of 16 chosen strings, which catches any non-minimality those strings reach; `check:minimal` asserts the definition itself, over text nobody chose, by trying every shorter prefix of every multi-token run with a strict decoder.
+
+| id | severity | status | what |
+|---|---|---|---|
+| `TLMIN-F1` | low | fixed, tick 246 | Minimality was checked only as a pinned count on a fixed table, so a non-minimality confined to a script that table does not contain would pass. Demonstrated rather than argued: a segmentation made non-minimal **only** for a Latin letter followed by a combining mark passes `check:segments` and `check:decode` with zero failures and fails `check:minimal` 1,153 times. Latin NFD is not in that table; Greek NFD is. An inflated run length makes the fracture count smaller and each fracture look worse than the tokenizer made it, which is the figure on the first screen. |
+
+No defect was found in `segment` itself. 200 generated texts, 63,911 characters, 48,375 segments and 30,106 fractures across four encodings, longest run 3 tokens, every property holding. That is the honest result and the reason the determinism property is in the file: `src/lib/segment.ts` already assembles bytes with a decoder it owns, so it cannot have chunkline's bug, and the property that cannot fail today is the regression test for whoever next finds the byte walk slow and reaches for the library's `decode`.
+
+### The generator was wrong before the code was
+
+The first run failed 50 of 200 cases, every one on `r50k_base` and at the last token, each a replacement character on a page whose whole job is showing what happened to your text. None was a bug. The generator ended with `slice(0, chars)`, which counts UTF-16 units, so it cut emoji in half and left an unpaired surrogate: not well-formed text, impossible from any document, and replacement bytes are the only honest answer a tokenizer can give for it. The two strings even printed identically in the failure message, because the difference was U+FFFD against a lone surrogate and a terminal draws neither.

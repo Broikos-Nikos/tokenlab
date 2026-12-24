@@ -1,20 +1,20 @@
 {
   "recorded": "2026-12-24",
   "machine": {
-    "cpuBusyPct": 57.2,
-    "freeMemGB": 5.37,
+    "cpuBusyPct": 51.1,
+    "freeMemGB": 4.65,
     "totalMemGB": 15.89
   },
   "ffmpeg": "8.1.2-essentials_build-www.gyan.dev",
   "pair": "17",
   "opensOn": "o200k_base",
   "redrawsAt": [
-    1.3,
-    3.02
+    1.6,
+    3.68
   ],
   "beats": {
     "calm": 1300,
-    "alarm": 1400,
+    "alarm": 1200,
     "back": 1100
   },
   "looked": {

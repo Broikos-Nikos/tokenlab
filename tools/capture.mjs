@@ -165,13 +165,57 @@ const context = await browser.newContext({
  * 0.67 s of a 4.91 s loop and the last 1.49 s did not move at all. These give
  * the calm state a beat at each end and put the alarm between them, and
  * `check:loop` holds the finished GIF to them.
+ *
+ * They are the hold after each state has finished arriving, not the beat the
+ * file ends up with: `settle()` returns when the page stops moving, and what
+ * reaches the loop is that wait plus the hold. Waiting for the counting as well
+ * as the chips, TL5-4, took `settle()` from about 0.35 s to about 0.82 s, which
+ * is why `alarm` came down from 1400 to 1200 and why the encoder trims the
+ * tail: the beat a reader sees is the wait plus the hold, and the loop has to
+ * stay under five and a half seconds with the longer wait inside it.
+ *
+ * The opening beat is `calm` plus `LEAD_IN`, and that second part is not a
+ * detail. The chips arrive over about 0.86 s and that arrival is the only
+ * motion in the opening beat; it is what keeps the seam from being a held
+ * photograph, which `check:loop` measures around the cycle. Two calm beats of
+ * 0.9 s or more, both at rest, meet across the seam as 1.5 s or worse of one
+ * picture, so the loop cannot be made of states that have finished arriving.
  */
-const BEATS = { calm: 1300, alarm: 1400, back: 1100 }
+const BEATS = { calm: 1300, alarm: 1200, back: 1100 }
+
+/**
+ * How long the loop opens while the state is still arriving, in milliseconds.
+ *
+ * The cut used to be `BEATS.calm` before the shatter, and the shatter is
+ * `BEATS.calm` after the page stops moving, so the window opened at the exact
+ * moment the page stopped moving whatever the beats said. That was harmless
+ * while `settle()` returned early and the chips were still landing. TL5-4 made
+ * it wait for the counting as well, about 0.82 s against a chip entrance of
+ * 0.86 s, and the first film made that way opened on a page already at rest:
+ * 1.57 s of held picture across the seam, refused by `check:loop`, which is
+ * TL6-1 working on the film it was written for.
+ *
+ * So the cut is taken earlier on purpose. The loop opens on the token row
+ * re-forming into the calm state, which is the frame a reader landing mid
+ * scroll should land on, and that motion is what the seam needs. 300 ms is
+ * after the 420 ms of counting has finished, so no frame of the loop shows a
+ * number the page has already corrected, and before the 860 ms entrance has.
+ */
+const LEAD_IN = 300
 
 let shatterAt = 0
 let calmAt = 0
 let looked = null
 let failure = null
+/*
+ * TL5-6. The stamp used to be taken after the recording and after both ffmpeg
+ * passes, so "what the machine was doing while this was filmed" was the second
+ * after the encoder finished, which is the busiest second of the run and not
+ * the one being described. It is sampled over the first second of the beats
+ * now, with the camera running, and read at the end. `machineLoad` is a
+ * function declaration below, so it is hoisted and can be called from here.
+ */
+let machineDuringTheFilm = Promise.resolve(null)
 
 try {
 const page = await context.newPage()
@@ -225,7 +269,21 @@ const settle = async () => {
       const chips = document.querySelectorAll('.tok').length
       const red = document.querySelectorAll('.tok--fractured').length
       const count = document.querySelector('#tokens')?.textContent ?? ''
-      return `${chips}|${red}|${count}`
+      /*
+       * TL5-4. `#tokens` is the chip stage. The figures a reader checks against
+       * the sentence under the picture are three separate nodes beside it, and
+       * `tickTo` animates the first of them over 420 ms, so none of this used
+       * to be waited for: the film this replaced opens on "38 tokens" and ticks
+       * 36, 36, 35 beside a readout that already says 35, once per cycle for
+       * ever. The three are the same three `lookAt` records.
+       */
+      const read = (sel) => document.querySelector(sel)?.textContent?.trim() ?? ''
+      const figures = [
+        read('[data-token-count]'),
+        read('[data-fracture-count]'),
+        read('[data-compare-ratio]'),
+      ].join('/')
+      return `${chips}|${red}|${count}|${figures}`
     })
     if (now === last) return
     last = now
@@ -236,6 +294,7 @@ const settle = async () => {
 // The heal, on its own, and then stillness. This is the state the recording
 // opens on: real numbers on screen and a price in the bill rather than "n/a".
 await page.waitForFunction(() => document.querySelectorAll('.tok--fractured').length === 0, { timeout: 30_000 })
+machineDuringTheFilm = machineLoad()
 await settle()
 calmAt = (Date.now() - started) / 1000
 
@@ -418,8 +477,17 @@ if (marks.length < 3) {
   process.exit(1)
 }
 const [, shatterT, backT] = marks
-const offset = Math.max(0, shatterT - BEATS.calm / 1000)
-const trim = ['-ss', String(offset.toFixed(3))]
+const offset = Math.max(0, shatterT - (BEATS.calm + LEAD_IN) / 1000)
+/*
+ * Both ends, and the second one is TL5-4's doing. The recording runs on past
+ * the last beat while the page is read and the browser is closed, and all of
+ * that used to land in the GIF: the closing beat came out 1.83 s against a hold
+ * of 1.1 s, with the extra being a still picture at the point of the loop where
+ * a reader lands. Cut to the back transition plus its hold, so the beat is the
+ * beat.
+ */
+const span = backT - shatterT + (BEATS.calm + LEAD_IN + BEATS.back) / 1000
+const trim = ['-ss', String(offset.toFixed(3)), '-t', String(span.toFixed(3))]
 
 /*
  * Encoded beside the video and moved over the committed file only once both
@@ -515,7 +583,7 @@ rmSync(WORK, { recursive: true, force: true })
  * `dwMemoryLoad`, is memory in use and says nothing about the processor:
  * measured minutes apart on this machine, 64% memory against 84.4% CPU.
  */
-const machineLoad = async () => {
+async function machineLoad() {
   const snap = () =>
     cpus().reduce(
       (a, c) => {
@@ -535,7 +603,7 @@ const machineLoad = async () => {
     totalMemGB: Math.round((totalmem() / 2 ** 30) * 100) / 100,
   }
 }
-const machine = await machineLoad()
+const machine = (await machineDuringTheFilm) ?? (await machineLoad())
 console.log(`filmed with the machine ${machine.cpuBusyPct}% busy and ${machine.freeMemGB} GB free`)
 
 writeFileSync(

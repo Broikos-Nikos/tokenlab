@@ -300,4 +300,12 @@ The round that cost me an argument. I had defended a 2.5 s held picture line by 
 
 ### What I did not do
 
-The auditor asked for the alarm to be held to RC-F6's own 1.49 s and 30 percent, with the calm state on my 2.5 s. I did not, and the reason is worth a paragraph rather than a silent omission: with `TL7-1` in place the thing those numbers were protecting is checked directly. RC-F6 was a loop that ended frozen on the red wall with a calm beat of 0.67 s, and a film like that now fails twice on the state, once for holding the alarm at its ends and once for the beat floor, with the state read off the pixels rather than assumed. A 1.49 s ceiling on the middle beat would additionally refuse the film in the README, whose red wall is 2.00 s, for showing the thing the picture is of. If the alarm needs its own shorter line, the evidence for it has to be about readers, and neither of us has that.
+The auditor asked for the alarm to be held to RC-F6's own 1.49 s and 30 percent, with the calm state on my 2.5 s. I did not, and the reason is a measurement rather than a preference.
+
+With `TL7-1` in place, what those numbers were protecting is checked directly: RC-F6 was a loop that ended frozen on the red wall with a calm beat of 0.67 s, and a film like that now fails twice on the state, once for holding the alarm at its ends and once for the beat floor, with the state read off the pixels rather than assumed.
+
+What a second line could still catch is a red wall that is frozen for most of a legal beat, and the room for that is small enough to measure. The red wall cannot outlast the beat ceiling of 2.5 s, and the page is not still for the first part of it: after the shatter, 11 frames carry visible change, 1.00 s on the film in the README, while the chips land and the counter runs. So the longest frozen red wall this loop can legally hold is the ceiling minus that settle, **1.50 s**, against RC-F6's 1.49 s. A 1.45 s line would refuse a band five hundredths of a second wide. The film in the README holds its red wall frozen for 1.00 s.
+
+Both halves of that bound are measured and neither is a constant in a file, so it moves on its own if `BEATS`, `settle()` or the entrance animation change: a longer hold or a quicker settle widens the band, and the day it is worth a rule, the rule will have a number behind it. The auditor measured the same bound at 1.58 s from a settle of 0.92 s, the difference being whether the frame that finishes the settle is counted inside it.
+
+If the alarm ever needs a shorter line than the calm state, the evidence for it has to be about readers, and neither of us has that.

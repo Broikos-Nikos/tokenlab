@@ -138,6 +138,27 @@ mkdirSync(WORK, { recursive: true })
  * with tools/ffmpeg.mjs. FFMPEG overrides PATH; the version is kept for
  * docs/capture.json.
  */
+/*
+ * TL7-2. The owner's rule is 5 GB free for a timed run, and a capture is one:
+ * the beats are wall clock waits and the encoder is two ffmpeg passes. Checking
+ * it before starting is not enough, because the run takes some of it: measured
+ * twice on 2026-12-24, 5.14 GB at the gate and 4.65 GB in the stamp, 5.24 and
+ * 4.65 again, so about 0.5 to 0.6 GB goes on the browser and the recording. The
+ * floor here is the owner's rule plus that, and the film it refused to make is
+ * the one in the README of the commit before this, filmed at 4.65 GB.
+ *
+ * `CAPTURE_FREE_GB` overrides it for a machine with a different headroom, and
+ * the stamp in docs/capture.json says what was actually free while it filmed.
+ */
+const FREE_GB_FLOOR = Number(process.env.CAPTURE_FREE_GB ?? 5.6)
+const freeNow = Math.round((freemem() / 2 ** 30) * 100) / 100
+if (freeNow < FREE_GB_FLOOR) {
+  console.error(`FAIL  ${freeNow} GB free, and a capture needs ${FREE_GB_FLOOR} GB to start`)
+  console.error('      The beats are wall clock waits, so a starved machine films a loop with the beats in the wrong places.')
+  console.error('      About 0.6 GB of that goes on the browser and the recording itself.')
+  process.exit(1)
+}
+
 const FFMPEG = requireFfmpeg()
 console.log(`ffmpeg ${FFMPEG.version}${process.env.FFMPEG ? ` (FFMPEG=${FFMPEG.path})` : ''}`)
 /*
@@ -172,36 +193,26 @@ const context = await browser.newContext({
  * as the chips, TL5-4, took `settle()` from about 0.35 s to about 0.82 s, which
  * is why `alarm` came down from 1400 to 1200 and why the encoder trims the
  * tail: the beat a reader sees is the wait plus the hold, and the loop has to
- * stay under five and a half seconds with the longer wait inside it.
+ * stay under five and a half seconds with the longer wait inside it. `calm` is
+ * 1600 because the opening beat is exactly `calm`, the cut being taken from the
+ * shatter backwards, and 1.3 s of it read as thin beside a 2 s red wall.
  *
- * The opening beat is `calm` plus `LEAD_IN`, and that second part is not a
- * detail. The chips arrive over about 0.86 s and that arrival is the only
- * motion in the opening beat; it is what keeps the seam from being a held
- * photograph, which `check:loop` measures around the cycle. Two calm beats of
- * 0.9 s or more, both at rest, meet across the seam as 1.5 s or worse of one
- * picture, so the loop cannot be made of states that have finished arriving.
+ * The opening beat is a held calm state and nothing else, which is worth saying
+ * plainly because this file claimed otherwise for one commit. A `LEAD_IN` of
+ * 300 ms was added to open the loop "on the row arriving", and TL7-3 measured
+ * what actually arrives in it: nothing. The chips are drawn over 860 ms of
+ * animation but the visible part of it is finished about 0.5 s after the heal,
+ * and `settle()` does not return until 0.82 s, so no cut that waits for the
+ * counting can catch the arrival. The 300 ms is in `calm` now, where it is
+ * honest about being a hold.
+ *
+ * What that leaves is a loop whose calm state is still at both ends of the seam,
+ * about 2.2 s of one picture. `check:loop` holds that to 2.5 s and the reasoning
+ * for the line is in that file: a held calm state is the page being read, where
+ * a held alarm is the defect RC-F6 reported, and the alarm is now refused at the
+ * ends by its colour rather than by its position.
  */
-const BEATS = { calm: 1300, alarm: 1200, back: 1100 }
-
-/**
- * How long the loop opens while the state is still arriving, in milliseconds.
- *
- * The cut used to be `BEATS.calm` before the shatter, and the shatter is
- * `BEATS.calm` after the page stops moving, so the window opened at the exact
- * moment the page stopped moving whatever the beats said. That was harmless
- * while `settle()` returned early and the chips were still landing. TL5-4 made
- * it wait for the counting as well, about 0.82 s against a chip entrance of
- * 0.86 s, and the first film made that way opened on a page already at rest:
- * 1.57 s of held picture across the seam, refused by `check:loop`, which is
- * TL6-1 working on the film it was written for.
- *
- * So the cut is taken earlier on purpose. The loop opens on the token row
- * re-forming into the calm state, which is the frame a reader landing mid
- * scroll should land on, and that motion is what the seam needs. 300 ms is
- * after the 420 ms of counting has finished, so no frame of the loop shows a
- * number the page has already corrected, and before the 860 ms entrance has.
- */
-const LEAD_IN = 300
+const BEATS = { calm: 1600, alarm: 1200, back: 1100 }
 
 let shatterAt = 0
 let calmAt = 0
@@ -477,7 +488,19 @@ if (marks.length < 3) {
   process.exit(1)
 }
 const [, shatterT, backT] = marks
-const offset = Math.max(0, shatterT - (BEATS.calm + LEAD_IN) / 1000)
+/*
+ * TL7-1. This took `marks[1]` and `marks[2]` out of any list of three or more
+ * and asked nothing about the rest. The first paint of the page is a whole box
+ * redraw too, at 0.04 s in the footage against a cutoff of 0.5 s, and if a slow
+ * machine moves it past that cutoff the cut starts on the boot `cl100k` state:
+ * a film that opens on the red wall, which the old length rule used to refuse
+ * by accident and the tail trim no longer does.
+ *
+ * So the window is checked rather than the footage. Whatever else the recording
+ * contains, the part that becomes the GIF may hold the two clicks and nothing
+ * else, which is the same thing `check:loop` asks of the finished file.
+ */
+const offset = Math.max(0, shatterT - BEATS.calm / 1000)
 /*
  * Both ends, and the second one is TL5-4's doing. The recording runs on past
  * the last beat while the page is read and the browser is closed, and all of
@@ -486,7 +509,7 @@ const offset = Math.max(0, shatterT - (BEATS.calm + LEAD_IN) / 1000)
  * a reader lands. Cut to the back transition plus its hold, so the beat is the
  * beat.
  */
-const span = backT - shatterT + (BEATS.calm + LEAD_IN + BEATS.back) / 1000
+const span = backT - shatterT + (BEATS.calm + BEATS.back) / 1000
 const trim = ['-ss', String(offset.toFixed(3)), '-t', String(span.toFixed(3))]
 
 /*
@@ -500,6 +523,38 @@ const trim = ['-ss', String(offset.toFixed(3)), '-t', String(span.toFixed(3))]
  * the one script here that writes a committed binary, and it was writing it in
  * place.
  */
+/*
+ * Three marks, not three or more.
+ *
+ * The window check below was written first and does not catch the case it was
+ * written for, which is worth leaving in the file. With the cutoff lowered so
+ * that the page's first paint counts, the footage came back with four marks,
+ * this took the heal for the shatter and the shatter for the back, and the
+ * window it then computed held exactly those two, so the check passed. The film
+ * that produced was rebuilt from the same footage and `check:loop` refuses it,
+ * "the first beat is the red wall and the middle one is the calm state", which
+ * is the gate doing its job. This refuses it a step earlier, while the recording
+ * is still on disk to look at.
+ */
+if (marks.length !== 3) {
+  console.error(`FAIL  ${marks.length} whole box redraws in the footage, and a run of this has three`)
+  console.error(`      at ${marks.map((m) => m.toFixed(2)).join(', ')}s: the page healing, then the two clicks`)
+  console.error('      With a fourth, this tool cannot tell which two are the clicks, and it used to guess.')
+  console.error(`      the recording is in ${WORK}, for looking at. .capture is in .gitignore.`)
+  process.exit(1)
+}
+
+const inWindow = marks.filter((m) => m >= offset - 0.001 && m <= offset + span + 0.001)
+if (inWindow.length !== 2 || inWindow[0] !== shatterT || inWindow[1] !== backT) {
+  console.error(
+    `FAIL  the cut from ${offset.toFixed(2)}s for ${span.toFixed(2)}s holds ${inWindow.length} whole box redraws`,
+  )
+  console.error(`      at ${inWindow.map((m) => m.toFixed(2)).join(', ')}s, and it may hold the two clicks only`)
+  console.error(`      the footage has them at ${marks.map((m) => m.toFixed(2)).join(', ')}s`)
+  console.error(`      the recording is in ${WORK}, for looking at. .capture is in .gitignore.`)
+  process.exit(1)
+}
+
 const draft = resolve(WORK, 'shatter.gif')
 /*
  * The second seam, at the encoder.

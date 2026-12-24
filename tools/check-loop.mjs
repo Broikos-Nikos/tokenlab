@@ -54,7 +54,10 @@
  *   three beats, each long enough to read
  *   a total short enough that a reader who gives it ten seconds sees it twice
  *   the two calm beats together are a real share of the loop, which is the half
- *     the old recording gave 0.67 s to
+ *     the old recording gave 0.67 s to, and they are calm because the pixels say
+ *     so rather than because of where they sit
+ *   both ends of the loop are the calm state, measured, not taken from a record
+ *     the recorder writes out of the same constant this file imports
  *   no held photograph: nothing visible stops for 2.5 s, the same line the
  *     beats are held to, measured around the cycle rather than along the file,
  *     because a film still at both ends holds one picture across the seam
@@ -173,7 +176,10 @@ const stopped = (f) => f.over < INVISIBLE_PIXELS
 let longestStill = { ms: 0, at: 0 }
 for (let start = 0; start < motion.length; start++) {
   if (!stopped(motion[start])) continue
-  let ms = 0
+  /* The picture a run holds is painted by the frame before it, and is on screen
+     for that frame's delay as well. Counting from the first still frame reported
+     2.08 s where the shipped film holds 2.16 s. TL7-4. */
+  let ms = motion[(start - 1 + motion.length) % motion.length].delayMs
   for (let k = 0; k < motion.length; k++) {
     const f = motion[(start + k) % motion.length]
     if (!stopped(f)) break
@@ -215,11 +221,77 @@ if (clusters.length !== 2) {
   process.exit(1)
 }
 
+/**
+ * Which state each beat is in, read off the pixels.
+ *
+ * TL7-1. Every rule below used to take the state on trust: the first and last
+ * beats were called calm because of where they sat in the loop, and the seam
+ * check compared `capture.json`'s `opensOn` with `FINAL_ENCODING`, which
+ * `capture.mjs` writes from the same constant, so it was a comparison of a
+ * constant with itself. The auditor rotated the shipped film's own frames into
+ * one that opens on the red wall, heals, shatters and ends on the red wall. It
+ * passed, reporting that 51 percent of it was "the state this page argues for",
+ * and every frame of that 51 percent was red.
+ *
+ * So the warm pixels decide it, and nothing here is a threshold: the alarm beat
+ * is whichever of the three carries the most, and the other two have to be the
+ * ones that carry less. Measured on the film in the README, taken as the median
+ * over each beat's own frames: 95 and 70 warm pixels in the two calm beats
+ * against 1,806 in the red wall, a margin of nineteen times, and on the rotated
+ * build the same three numbers come back in the order that refuses it.
+ */
+const median = (xs) => {
+  const sorted = [...xs].sort((a, b) => a - b)
+  return sorted[Math.floor(sorted.length / 2)]
+}
 const beats = [
-  { name: 'the calm state it opens on', ms: clusters[0].at },
-  { name: 'the red wall in the middle', ms: clusters[1].at - clusters[0].at },
-  { name: 'the calm state it closes on', ms: total - clusters[1].at },
+  { name: 'the calm state it opens on', ms: clusters[0].at, from: 0, to: clusters[0].at },
+  {
+    name: 'the red wall in the middle',
+    ms: clusters[1].at - clusters[0].at,
+    from: clusters[0].at,
+    to: clusters[1].at,
+  },
+  { name: 'the calm state it closes on', ms: total - clusters[1].at, from: clusters[1].at, to: total },
 ]
+/* The frame list and the motion rows are the same list in the same order. */
+for (let i = 0; i < beats.length; i++) {
+  const b = beats[i]
+  const warms = []
+  for (let k = 0; k < motion.length; k++) {
+    if (motion[k].at >= b.from && motion[k].at < b.to) warms.push(frames[k].warm)
+  }
+  b.warm = warms.length > 0 ? median(warms) : 0
+}
+
+const loudest = beats.reduce((a, b) => (b.warm > a.warm ? b : a))
+if (loudest !== beats[1]) {
+  fail(
+    `the ${loudest === beats[0] ? 'first' : 'last'} beat is the red wall and the middle one is the calm state`,
+    `Warm pixels by beat: ${beats.map((b) => b.warm).join(', ')}. A loop that holds the alarm at its ends ` +
+      'shows a reader landing mid scroll the damage and nothing else, which is what RC-F6 was about.',
+  )
+}
+
+/*
+ * And the seam, for real this time. The two ends are the frames either side of
+ * it, and they have to be in the same state as each other and in the calm one.
+ */
+const calmLevel = Math.min(beats[0].warm, beats[2].warm)
+const midpoint = (calmLevel + beats[1].warm) / 2
+const ends = [
+  { name: 'opens', warm: frames[0].warm },
+  { name: 'closes', warm: frames[frames.length - 1].warm },
+]
+for (const end of ends) {
+  if (end.warm > midpoint) {
+    fail(
+      `the loop ${end.name} on the red wall`,
+      `${end.warm} warm pixels in that frame, against ${beats.map((b) => b.warm).join(', ')} across the three beats. ` +
+        'The old recording ended frozen on the damage, and the first frame a streaming GIF paints is the one a reader lands on.',
+    )
+  }
+}
 
 for (const b of beats) {
   if (b.ms < 900) {
@@ -265,20 +337,21 @@ if (calmShare < 0.4) {
 }
 
 /*
- * And the seam. The recording ends on FINAL_ENCODING, which `capture.mjs`
- * asserts, and `docs/capture.json` records the state it opens on. The same
- * state at both ends is what makes the loop a cycle rather than a film with a
- * cut in it.
+ * The record still has to exist and still has to name the state the film ends
+ * on, because `check:capture` compares that record with the live page. What it
+ * can no longer do is stand in for the seam: `capture.mjs` writes `opensOn` from
+ * `FINAL_ENCODING` and this file imported the same constant, so the two were
+ * never going to disagree. TL7-1. The seam is measured above, in pixels.
  */
 const record = resolve(root, 'docs/capture.json')
 if (!existsSync(record)) {
-  fail('docs/capture.json is missing, so nothing records which state the recording opens on')
+  fail('docs/capture.json is missing, so nothing records what the page looked like while this was filmed')
 } else {
   const was = JSON.parse(readFileSync(record, 'utf8'))
   if (was.opensOn !== FINAL_ENCODING) {
     fail(
-      `the recording opens on ${JSON.stringify(was.opensOn)} and ends on ${FINAL_ENCODING}`,
-      'A loop with different states at its ends has a jump cut in it, once per cycle, for ever.',
+      `docs/capture.json says the loop opens on ${JSON.stringify(was.opensOn)} and this project ends its films on ${FINAL_ENCODING}`,
+      'The record and the tool that writes it have come apart, which means one of them has been edited by hand.',
     )
   }
 }
@@ -298,5 +371,9 @@ console.log(
   `  ok      two transitions at ${clusters.map((c) => `${(c.at / 1000).toFixed(2)}s`).join(' and ')}, ` +
     `${(Math.min(...clusters.map((c) => c.mean)) / quietest).toFixed(1)}x the loudest frame that is not one, ` +
     `and the longest held picture is ${(longestStill.ms / 1000).toFixed(2)}s`,
+)
+console.log(
+  `  ok      the red wall is the middle beat, ${beats[1].warm} warm pixels against ${beats[0].warm} and ${beats[2].warm}, ` +
+    'and both ends of the loop are the calm state',
 )
 console.log('loop: the picture is a comparison, both states hold long enough to read, and the cycle has no seam')

@@ -32,7 +32,7 @@
  * picture changed", and this page is a dark surface with warm text on it: the
  * luma carries the change and three channels would only triple the memory.
  */
-export function decodeGif(buf) {
+export function decodeGif(buf, { classify = warmOrCool } = {}) {
   if (buf.length < 13 || buf.toString('latin1', 0, 3) !== 'GIF') {
     throw new Error('not a GIF: the first three bytes are not the signature')
   }
@@ -49,11 +49,27 @@ export function decodeGif(buf) {
   const background = buf[11]
 
   /* One canvas, drawn on in place, because a GIF frame is a patch over the one
-     before it. Each frame is copied out after it is composed. */
+     before it. Each frame is copied out after it is composed.
+     `classes` is the same canvas in warm, cool or neither, kept alongside so a
+     frame's colour majority costs nothing: the counts are updated as pixels are
+     written rather than by walking the picture again. */
   const canvas = new Uint8Array(width * height)
-  const transparentPixels = new Uint8Array(width * height)
+  const classes = new Int8Array(width * height)
+  const counts = { warm: 0, cool: 0 }
+  const paint = (at, r, g, b) => {
+    canvas[at] = grey(r, g, b)
+    const was = classes[at]
+    const now = classify(r, g, b)
+    if (was === now) return
+    if (was === 1) counts.warm--
+    else if (was === -1) counts.cool--
+    if (now === 1) counts.warm++
+    else if (now === -1) counts.cool++
+    classes[at] = now
+  }
   if (global && background * 3 + 2 < global.length) {
-    canvas.fill(grey(global[background * 3], global[background * 3 + 1], global[background * 3 + 2]))
+    const bg = background * 3
+    for (let at = 0; at < canvas.length; at++) paint(at, global[bg], global[bg + 1], global[bg + 2])
   }
 
   const frames = []
@@ -113,7 +129,7 @@ export function decodeGif(buf) {
     at++
     const indices = inflateLzw(Buffer.concat(parts), minCode, w * h)
 
-    const before = disposal === 3 ? canvas.slice() : null
+    const before = disposal === 3 ? { canvas: canvas.slice(), classes: classes.slice(), counts: { ...counts } } : null
     const rows = interlaced ? deinterlace(h) : null
     for (let y = 0; y < h; y++) {
       const dy = top + (rows ? rows[y] : y)
@@ -124,20 +140,35 @@ export function decodeGif(buf) {
         const index = indices[y * w + x]
         const to = dy * width + dx
         if (index === transparent) continue
-        canvas[to] = grey(palette[index * 3], palette[index * 3 + 1], palette[index * 3 + 2])
-        transparentPixels[to] = 0
+        paint(to, palette[index * 3], palette[index * 3 + 1], palette[index * 3 + 2])
       }
     }
 
-    frames.push({ delayMs: delay, grey: canvas.slice(), left, top, w, h, disposal })
+    frames.push({
+      delayMs: delay,
+      grey: canvas.slice(),
+      warm: counts.warm,
+      cool: counts.cool,
+      left,
+      top,
+      w,
+      h,
+      disposal,
+    })
 
     if (disposal === 2) {
-      const bg = global ? grey(global[background * 3], global[background * 3 + 1], global[background * 3 + 2]) : 0
+      const bg = background * 3
+      const r = global ? global[bg] : 0
+      const g = global ? global[bg + 1] : 0
+      const b = global ? global[bg + 2] : 0
       for (let y = top; y < Math.min(top + h, height); y++) {
-        canvas.fill(bg, y * width + left, y * width + Math.min(left + w, width))
+        for (let x = left; x < Math.min(left + w, width); x++) paint(y * width + x, r, g, b)
       }
     } else if (disposal === 3 && before) {
-      canvas.set(before)
+      canvas.set(before.canvas)
+      classes.set(before.classes)
+      counts.warm = before.counts.warm
+      counts.cool = before.counts.cool
     }
   }
 
@@ -202,6 +233,32 @@ export function motionOf(frames, { cyclic = false, visible = 40 } = {}) {
 }
 
 const grey = (r, g, b) => Math.round(0.299 * r + 0.587 * g + 0.114 * b)
+
+/**
+ * Warm, cool, or neither: which half of this page's two states a pixel belongs
+ * to.
+ *
+ * The page has exactly two palettes and they are not subtle. The alarm is
+ * `--alarm` at #ff6a00 and everything it touches runs warm; the calm state is
+ * built on hue 155, which is green. Most of the picture is neither: the surface
+ * is #080604 and the text is white, and both stay out of the count.
+ *
+ * Measured on the frames of the film in the README: a held calm frame carries
+ * about 1,950 cool pixels against 60 warm, and a held alarm frame about 1,500
+ * warm against 40 cool. That is a margin of twenty to forty times, and nothing
+ * here reads a threshold: a frame is whichever count is larger. TL7-1, which is
+ * what this exists for, needed a rule with no number in it, because the gate had
+ * been calling a beat calm by where it sat in the loop rather than by what was
+ * on screen.
+ *
+ * 40 levels of separation and a floor of 70 keep the dark surface and the
+ * antialiasing of white text out of both counts.
+ */
+export function warmOrCool(r, g, b) {
+  if (r - g >= 40 && r >= 70) return 1
+  if (g - r >= 40 && g >= 70) return -1
+  return 0
+}
 
 /** Interlaced GIFs walk the rows in four passes. ffmpeg writes none, but a GIF
     handed to this gate by hand might be one. */

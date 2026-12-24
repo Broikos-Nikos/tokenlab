@@ -57,7 +57,8 @@
  *     the old recording gave 0.67 s to
  *   no held photograph: nothing visible moves for under 1.45 s at a stretch and
  *     under 30 percent of the loop, which are the two numbers the complaint was
- *     measured in
+ *     measured in, and the stretch is measured around the cycle, because a film
+ *     still at both ends holds one picture across the seam
  *   the recording opens and closes on the same state, so the cycle has no seam
  */
 
@@ -97,15 +98,25 @@ if (!existsSync(file)) {
 const TRANSITION = 0.25
 
 /**
- * Nothing visible moved.
+ * Nothing visible moved: fewer than 30 pixels changed by 40 grey levels or
+ * more, out of 290,400.
  *
- * In grey levels of 255, taken as the largest change any single pixel made and
- * not as the average. A frame can touch a fifth of the picture and still be the
- * encoder's dither: in the film shipped on 2026-12-24 the quietest stretch
- * moves 22 percent of the pixels and not one of them by more than 31 levels.
- * Text appearing or a digit changing moves pixels by 150 and more.
+ * A frame can touch a fifth of the picture and still be the encoder's dither.
+ * In the film shipped on 2026-12-24 the quietest stretch moves 22 percent of
+ * the pixels and almost none of them by more than 31 levels, where text
+ * appearing or a digit changing moves thousands of pixels by 150 and more.
+ *
+ * The size alone is not enough, which is TL6-2. A stray pixel of the encoder's
+ * lands well past 40 on its own: two frames of this film carry one pixel at 54,
+ * seven frames of the September film carry one at 40 to 42, and the oldest
+ * reach 73 on 25 pixels. Each of those ended a still run and hid up to 0.08 s of
+ * held picture. So the count carries the rule and the size qualifies it. The
+ * floor is a tenth of a thousandth of the frame: measured over every film in
+ * this repository, no bar between 1 and several hundred pixels changes a
+ * verdict, because a real change is four figures of pixels and noise is one.
  */
 const INVISIBLE = 40
+const INVISIBLE_PIXELS = 30
 
 /**
  * The freeze, which is what the finding was called, in RC-F6's own numbers:
@@ -125,7 +136,9 @@ if (frames.length < 8) {
   fail(`${frames.length} frames in ${file}, which is not a loop this gate can read`)
   process.exit(1)
 }
-const motion = motionOf(frames)
+/* Cyclic, because the reader sees the change from the last frame to the first
+   once per cycle and a held picture can sit astride it. TL6-1. */
+const motion = motionOf(frames, { cyclic: true, visible: INVISIBLE })
 const total = motion.reduce((s, f) => s + f.delayMs, 0)
 
 /*
@@ -135,17 +148,29 @@ const total = motion.reduce((s, f) => s + f.delayMs, 0)
 const rest = motion.slice(1)
 const peak = Math.max(...rest.map((f) => f.mean))
 
-/** The longest stretch in which nothing visible changes, and where it starts. */
+/**
+ * The longest stretch in which nothing visible changes, measured around the
+ * loop rather than along the file.
+ *
+ * TL6-1, and it is the stretch a reader actually sees: a film that is still for
+ * a second at each end holds one picture for two seconds every cycle, and this
+ * gate read that as 1.17 s until the auditor built one. The film shipped at
+ * 20:05 keeps its 1.16 s either way, because the chips arriving in its first
+ * frames break the run, which is why the fault never showed on a real film.
+ */
+const stopped = (f) => f.over < INVISIBLE_PIXELS
 let longestStill = { ms: 0, at: 0 }
-let runFrom = null
-for (const f of [...rest, { at: total, delayMs: 0, max: 255, mean: peak }]) {
-  if (f.max < INVISIBLE) {
-    if (runFrom === null) runFrom = f.at
-  } else if (runFrom !== null) {
-    if (f.at - runFrom > longestStill.ms) longestStill = { ms: f.at - runFrom, at: runFrom }
-    runFrom = null
+for (let start = 0; start < motion.length; start++) {
+  if (!stopped(motion[start])) continue
+  let ms = 0
+  for (let k = 0; k < motion.length; k++) {
+    const f = motion[(start + k) % motion.length]
+    if (!stopped(f)) break
+    ms += f.delayMs
   }
+  if (ms > longestStill.ms) longestStill = { ms, at: motion[start].at }
 }
+if (longestStill.ms >= total) longestStill = { ms: total, at: 0 }
 
 const clusters = []
 for (const f of rest) {
@@ -207,7 +232,8 @@ for (const b of beats) {
  */
 if (longestStill.ms >= HELD_MS) {
   fail(
-    `nothing moves for ${(longestStill.ms / 1000).toFixed(2)}s, from ${(longestStill.at / 1000).toFixed(2)}s`,
+    `nothing moves for ${(longestStill.ms / 1000).toFixed(2)}s, from ${(longestStill.at / 1000).toFixed(2)}s` +
+      (longestStill.at + longestStill.ms > total ? ', across the seam into the next cycle' : ''),
     `A held photograph inside a loop reads as a page that has stopped working. The old recording held one for 1.49s, and this refuses anything that reaches ${(HELD_MS / 1000).toFixed(2)}s.`,
   )
 }

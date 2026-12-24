@@ -145,35 +145,47 @@ export function decodeGif(buf) {
 }
 
 /**
- * Motion per frame: the mean absolute change from the frame before it, and the
- * largest change any single pixel took.
+ * Motion per frame: how much changed since the frame before it.
  *
- * The mean is the number RC-F6 was measured with and the one every threshold
- * here is set against. The maximum is kept because it answers a different
- * question cheaply: a frame that moves nothing by more than a few grey levels
- * is noise however many pixels it touches, and that is what the encoder's
- * dither does to a lossy screencast.
+ *   mean   the mean absolute change in grey levels over the whole picture
+ *   max    the largest change any single pixel took
+ *   over   how many pixels changed by `visible` levels or more
+ *   moved  the share of pixels that changed at all
+ *
+ * The mean is the number RC-F6 was measured with and the one the transition
+ * bar is set against. The other two answer a different question: whether a
+ * reader would see anything. Dithering a lossy screencast rewrites a fifth of
+ * the picture by a level or two, and a stray pixel of the encoder's can land 54
+ * levels out on its own, so "nothing moved" needs both a size and a count.
+ *
+ * `cyclic` measures the first frame against the last one instead of against
+ * nothing. A GIF loops, so the reader sees that change once per cycle, and it
+ * is the one a held picture hides behind: a film can be still for a second at
+ * each end and read as still for two across the seam. TL6-1.
  */
-export function motionOf(frames) {
+export function motionOf(frames, { cyclic = false, visible = 40 } = {}) {
   const out = []
   let at = 0
   for (let i = 0; i < frames.length; i++) {
     const f = frames[i]
-    if (i === 0) {
-      out.push({ at, delayMs: f.delayMs, mean: 0, max: 0, moved: 0 })
+    const previous = i === 0 ? (cyclic ? frames[frames.length - 1] : null) : frames[i - 1]
+    if (!previous) {
+      out.push({ at, delayMs: f.delayMs, mean: 0, max: 0, over: 0, moved: 0 })
       at += f.delayMs
       continue
     }
-    const a = frames[i - 1].grey
+    const a = previous.grey
     const b = f.grey
     let sum = 0
     let max = 0
+    let over = 0
     let moved = 0
     for (let p = 0; p < b.length; p++) {
       const d = Math.abs(b[p] - a[p])
       if (d === 0) continue
       sum += d
       moved++
+      if (d >= visible) over++
       if (d > max) max = d
     }
     out.push({
@@ -181,6 +193,7 @@ export function motionOf(frames) {
       delayMs: f.delayMs,
       mean: sum / b.length,
       max,
+      over,
       moved: moved / b.length,
     })
     at += f.delayMs

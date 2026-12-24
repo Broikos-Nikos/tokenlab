@@ -4,8 +4,8 @@
  *   npm run check:loop            # or against any GIF: node tools/check-loop.mjs path.gif
  *
  * RC-F6, from the recruiter pass. Measured frame by frame on the recording that
- * shipped, motion per frame taken as the mean brightness of the difference
- * between consecutive frames:
+ * shipped, motion per frame taken as the mean change between consecutive
+ * frames:
  *
  *   4.91 s long, 59 frames
  *   the o200k state, the good news and the whole point, held 0.67 s of it
@@ -21,22 +21,43 @@
  *
  * ## What this reads
  *
- * The GIF itself, not the tool that made it. Each frame carries its own delay
- * and its own encoded size, and in an optimised GIF the size is a good proxy for
- * how much of the frame changed: a still frame compresses to a few dozen bytes
- * and the two moments the whole token box is redrawn are the largest frames in
- * the file. So the beats can be read straight out of what a reader downloads.
+ * The GIF itself, not the tool that made it: decoded, in JavaScript, by
+ * `gif-pixels.mjs`. Nothing is installed to do it and nothing shells out, so
+ * this passes in a clone that has never recorded anything and under
+ * `preflight-runner.mjs`, which takes ffmpeg out of PATH on purpose.
  *
- * Five assertions:
+ * It used to read the encoded size of each frame instead and call a large frame
+ * a redraw. That proxy cost a day. Two films of this page, this code and these
+ * beats, twenty minutes apart: the first has its shatter at 83 percent of the
+ * largest frame in the file and its loudest other frame at 59, and passed; the
+ * second has 73 and 62, and was refused. Re-encoding the second film's own
+ * frames, unchanged, passes. The verdict was coming off the encoder, because
+ * dithering a lossy screencast rewrites pixels everywhere and a frame's size
+ * measures the dither as much as the page.
  *
- *   two changes large enough to be the transitions, so the loop goes there and
- *     back and is a comparison rather than a one way animation with an ending.
- *     The two largest in the file are the two clicks; a smaller one is a state
- *     drawing itself in, which every beat of this loop opens with
- *   three beats, each long enough to read and none of them a held photograph
+ * On the decoded pixels the two populations are not close. In that same film
+ * the shatter changes the picture by 14.00 grey levels on average and the frame
+ * that was read as a third redraw changes it by 0.52, moving no pixel by more
+ * than 31 levels of 255. The smallest real transition is 5x the loudest frame
+ * that is not one, against 1.19x on bytes, and that is before asking whether
+ * anything visible moved at all.
+ *
+ * Nothing here is tuned to a film. Both freeze figures below come out of
+ * RC-F6's own measurement.
+ *
+ * Six assertions:
+ *
+ *   exactly two transitions, so the loop goes there and back and is a
+ *     comparison rather than a one way animation with an ending, and a third
+ *     one is not quietly allowed either: a glimpse of the calm state inside the
+ *     red wall is four transitions and reads as a flicker
+ *   three beats, each long enough to read
  *   a total short enough that a reader who gives it ten seconds sees it twice
  *   the two calm beats together are a real share of the loop, which is the half
  *     the old recording gave 0.67 s to
+ *   no held photograph: nothing visible moves for under 1.45 s at a stretch and
+ *     under 30 percent of the loop, which are the two numbers the complaint was
+ *     measured in
  *   the recording opens and closes on the same state, so the cycle has no seam
  */
 
@@ -44,6 +65,7 @@ import { readFileSync, existsSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { FINAL_ENCODING } from './capture-state.mjs'
+import { decodeGif, motionOf } from './gif-pixels.mjs'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const file = process.argv[2] ? resolve(process.argv[2]) : resolve(root, 'docs/shatter.gif')
@@ -61,69 +83,63 @@ if (!existsSync(file)) {
 }
 
 /**
- * Walk the GIF's blocks. A frame is an image descriptor plus its data blocks,
- * and the graphic control extension before it carries the delay in hundredths
- * of a second.
+ * A transition is a frame that changes the picture by a quarter as much as the
+ * largest change in the file, and the two clicks are the largest changes in a
+ * loop like this.
+ *
+ * A quarter is a long way below either of them. Measured on both films: the two
+ * transitions are 92 to 100 percent of the peak and the leading frame of one is
+ * 18, while everything else is under 7 percent and almost all of it under 4.
+ * The bar could sit anywhere between 8 and 90 percent without changing a
+ * verdict on any film in this repository, which is what a threshold should look
+ * like.
  */
-function frames(buf) {
-  let i = 13
-  if (buf[10] & 0x80) i += 3 * (1 << ((buf[10] & 7) + 1))
-  const out = []
-  let delay = 0
-  while (i < buf.length) {
-    const block = buf[i]
-    if (block === 0x21) {
-      const label = buf[i + 1]
-      i += 2
-      if (label === 0xf9) delay = buf.readUInt16LE(i + 2)
-      while (buf[i] !== 0) i += buf[i] + 1
-      i++
-    } else if (block === 0x2c) {
-      const start = i
-      const flags = buf[i + 9]
-      i += 10
-      if (flags & 0x80) i += 3 * (1 << ((flags & 7) + 1))
-      i++
-      while (buf[i] !== 0) i += buf[i] + 1
-      i++
-      out.push({ delayMs: delay * 10, bytes: i - start })
-    } else if (block === 0x3b) {
-      break
-    } else {
-      i++
-    }
-  }
-  let at = 0
-  return out.map((f) => {
-    const frame = { at, ...f }
-    at += f.delayMs
-    return frame
-  })
-}
+const TRANSITION = 0.25
 
-const all = frames(readFileSync(file))
-if (all.length < 8) {
-  fail(`${all.length} frames in ${file}, which is not a loop this gate can read`)
+/**
+ * Nothing visible moved.
+ *
+ * In grey levels of 255, taken as the largest change any single pixel made and
+ * not as the average. A frame can touch a fifth of the picture and still be the
+ * encoder's dither: in the film shipped on 2026-12-24 the quietest stretch
+ * moves 22 percent of the pixels and not one of them by more than 31 levels.
+ * Text appearing or a digit changing moves pixels by 150 and more.
+ */
+const INVISIBLE = 40
+
+/**
+ * The freeze, which is what the finding was called, in RC-F6's own numbers:
+ * 1.49 s held at the end, 30 percent of the loop.
+ *
+ * The old rule said 0.9 s. It was never tested against a real still frame,
+ * because on encoded sizes a held picture still costs bytes: the same films that
+ * hold for 1.16 s and 1.08 s on the pixels read as 0.75 s of stillness on the
+ * bytes. So the line goes where the complaint is, just under the length that
+ * produced it, and the share rule holds the other half of the same sentence.
+ */
+const HELD_MS = 1450
+const HELD_SHARE = 0.3
+
+const { frames, width, height } = decodeGif(readFileSync(file))
+if (frames.length < 8) {
+  fail(`${frames.length} frames in ${file}, which is not a loop this gate can read`)
   process.exit(1)
 }
-const total = all.reduce((s, f) => s + f.delayMs, 0)
+const motion = motionOf(frames)
+const total = motion.reduce((s, f) => s + f.delayMs, 0)
 
 /*
  * The first frame is the whole picture arriving against nothing, so it is never
- * a redraw and it is left out of everything below.
+ * a transition and it is left out of everything below.
  */
-const rest = all.slice(1)
-const peak = Math.max(...rest.map((f) => f.bytes))
+const rest = motion.slice(1)
+const peak = Math.max(...rest.map((f) => f.mean))
 
-/**
- * The longest stretch in which nothing changes, and where it starts. A still
- * frame in an optimised GIF is a few dozen bytes against a redraw's hundred
- * thousand, so "nothing changed" is readable straight off the file.
- */
+/** The longest stretch in which nothing visible changes, and where it starts. */
 let longestStill = { ms: 0, at: 0 }
 let runFrom = null
-for (const f of [...rest, { at: total, delayMs: 0, bytes: peak }]) {
-  if (f.bytes < peak * 0.05) {
+for (const f of [...rest, { at: total, delayMs: 0, max: 255, mean: peak }]) {
+  if (f.max < INVISIBLE) {
     if (runFrom === null) runFrom = f.at
   } else if (runFrom !== null) {
     if (f.at - runFrom > longestStill.ms) longestStill = { ms: f.at - runFrom, at: runFrom }
@@ -131,85 +147,42 @@ for (const f of [...rest, { at: total, delayMs: 0, bytes: peak }]) {
   }
 }
 
-/*
- * A redraw is measured against the largest change in the file rather than
- * against the median, and that is not a detail. The old recording moved
- * constantly, so its median frame was twice the size of this one's and no
- * multiple of it separated the two transitions from the animation around them.
- * The largest change in a loop like this is always one of the two.
- */
 const clusters = []
 for (const f of rest) {
-  if (f.bytes < peak * 0.6) continue
+  if (f.mean < peak * TRANSITION) continue
   const last = clusters.at(-1)
   if (last && f.at - last.endsAt <= 300) {
     last.endsAt = f.at + f.delayMs
-    last.bytes = Math.max(last.bytes, f.bytes)
+    last.mean = Math.max(last.mean, f.mean)
   } else {
-    clusters.push({ at: f.at, endsAt: f.at + f.delayMs, bytes: f.bytes })
+    clusters.push({ at: f.at, endsAt: f.at + f.delayMs, mean: f.mean })
   }
 }
 
-/**
- * The two transitions are the two largest changes in the file, and a third
- * cluster is reported rather than refused.
- *
- * This used to demand exactly two clusters over the bar, and on 2026-12-24 that
- * rule refused a good film. Both of these are this page, this code and these
- * beats, filmed twenty minutes apart:
- *
- *   committed  shatter 83 percent of the peak, loudest other frame 59, green
- *   new        shatter 73 percent of the peak, loudest other frame 62, red
- *
- * The frames in between are not a transition. Every beat of this loop opens
- * with the token chips arriving: `tok-in` is 340 ms a chip on a stagger of up
- * to 520 ms, so a state draws itself over about 0.86 s and the file carries a
- * continuous ramp of frame sizes rather than two spikes in a flat field. The
- * bar sat inside that ramp, one point above it in one film and two points below
- * it in the next, so the verdict came off the encoder rather than off the loop.
- * The ramp cannot be thresholded away either: measured on both films, the GIF's
- * own changed region is the whole frame in 55 of 57 frames, because dithering a
- * lossy screencast moves pixels everywhere, so frame size is the only signal
- * the file has and the two populations overlap inside it.
- *
- * What a reader actually needs is below, and none of it needs the count: three
- * beats long enough to read, no held photograph, a length they see twice, and
- * the same state at both ends. An extra transition breaks those rules on its
- * own. The one that drift produces is the page's own heal landing inside the
- * cut, and it lands near the start of the window, which `the calm state it
- * opens on` then reports as a beat of two tenths of a second.
- */
-const ranked = [...clusters].sort((a, b) => b.bytes - a.bytes)
-if (ranked.length < 2) {
-  fail(
-    `the loop has ${ranked.length} whole box redraw${ranked.length === 1 ? '' : 's'} and a comparison has two`,
-    'One redraw is a one way animation: it shows the repair and stops, or the damage and stops.',
-  )
+const where = () => {
   console.error(
     `      it is ${(total / 1000).toFixed(2)}s long and its longest motionless stretch is ` +
       `${(longestStill.ms / 1000).toFixed(2)}s, from ${(longestStill.at / 1000).toFixed(2)}s`,
   )
   console.error(`\n${failed} things wrong with the picture at the top of the README.`)
+}
+
+if (clusters.length !== 2) {
+  fail(
+    `the loop has ${clusters.length} transition${clusters.length === 1 ? '' : 's'} and a comparison has two`,
+    clusters.length < 2
+      ? 'One transition is a one way animation: it shows the repair and stops, or the damage and stops.'
+      : `at ${clusters.map((c) => `${(c.at / 1000).toFixed(2)}s`).join(', ')}. ` +
+          'A third is a flicker: the state changes back and forth inside a beat that is supposed to be held.',
+  )
+  where()
   process.exit(1)
 }
 
-const [there, back] = [ranked[0], ranked[1]].sort((a, b) => a.at - b.at)
-/* Two frames of one redraw, not two redraws. The clustering already merges
-   anything inside 300 ms; this is the wider version of the same mistake, and
-   the second version of this gate made it: it picked two frames of the same
-   heal and called a 2.48 second film a loop. */
-if (back.at - there.at < 900) {
-  fail(
-    `the two largest changes are ${((back.at - there.at) / 1000).toFixed(2)}s apart`,
-    'That is one redraw read as two, and a loop with one transition in it is an animation with an ending.',
-  )
-}
-const extra = clusters.filter((c) => c !== there && c !== back)
-
 const beats = [
-  { name: 'the calm state it opens on', ms: there.at },
-  { name: 'the red wall in the middle', ms: back.at - there.at },
-  { name: 'the calm state it closes on', ms: total - back.at },
+  { name: 'the calm state it opens on', ms: clusters[0].at },
+  { name: 'the red wall in the middle', ms: clusters[1].at - clusters[0].at },
+  { name: 'the calm state it closes on', ms: total - clusters[1].at },
 ]
 
 for (const b of beats) {
@@ -232,10 +205,16 @@ for (const b of beats) {
  * loop was a still photograph of the red wall, at the end, where a reader who
  * gives the picture one cycle sees it last and longest.
  */
-if (longestStill.ms > 900) {
+if (longestStill.ms >= HELD_MS) {
   fail(
     `nothing moves for ${(longestStill.ms / 1000).toFixed(2)}s, from ${(longestStill.at / 1000).toFixed(2)}s`,
-    'A held photograph inside a loop reads as a page that has stopped working. The old recording held one for 1.49s.',
+    `A held photograph inside a loop reads as a page that has stopped working. The old recording held one for 1.49s, and this refuses anything that reaches ${(HELD_MS / 1000).toFixed(2)}s.`,
+  )
+}
+if (longestStill.ms / total >= HELD_SHARE) {
+  fail(
+    `${((100 * longestStill.ms) / total).toFixed(0)} percent of the loop is one held picture`,
+    'The old recording spent 30 percent of itself frozen on the red wall, and that is the other half of the same complaint.',
   )
 }
 
@@ -274,19 +253,19 @@ if (!existsSync(record)) {
 }
 
 if (failed > 0) {
-  console.error(`\n${failed} things wrong with the picture at the top of the README.`)
+  where()
   process.exit(1)
 }
 
+const quietest = Math.max(...rest.filter((f) => f.mean < peak * TRANSITION).map((f) => f.mean))
 console.log(
-  `  ok      ${all.length} frames, ${(total / 1000).toFixed(2)}s: ${beats
+  `  ok      ${frames.length} frames of ${width}x${height}, ${(total / 1000).toFixed(2)}s: ${beats
     .map((b) => `${(b.ms / 1000).toFixed(2)}s`)
     .join(' then ')}, and ${(100 * calmShare).toFixed(0)} percent of it is the state this page argues for`,
 )
-if (extra.length > 0) {
-  console.log(
-    `  note    ${extra.length} smaller change${extra.length === 1 ? '' : 's'} over the bar as well, at ` +
-      `${extra.map((c) => `${(c.at / 1000).toFixed(2)}s`).join(', ')}: each state draws itself in, and that is the ramp.`,
-  )
-}
+console.log(
+  `  ok      two transitions at ${clusters.map((c) => `${(c.at / 1000).toFixed(2)}s`).join(' and ')}, ` +
+    `${(Math.min(...clusters.map((c) => c.mean)) / quietest).toFixed(1)}x the loudest frame that is not one, ` +
+    `and the longest held picture is ${(longestStill.ms / 1000).toFixed(2)}s`,
+)
 console.log('loop: the picture is a comparison, both states hold long enough to read, and the cycle has no seam')

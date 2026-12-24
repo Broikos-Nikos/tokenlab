@@ -1,0 +1,288 @@
+/**
+ * Decode a GIF to frames of grey, in JavaScript, with nothing installed.
+ *
+ *   import { decodeGif, motionOf } from './gif-pixels.mjs'
+ *
+ * `check:loop` used to read frame sizes out of the file and treat a large
+ * frame as a redraw. The auditor measured the decoded pixels on 2026-12-24 and
+ * that proxy does not survive it: in the film shipped that evening, frame 6 is
+ * 62 percent of the largest frame in the file and changes the picture by 0.52
+ * grey levels on average, where the shatter changes it by 14.0. Dithering a
+ * lossy screencast rewrites pixels everywhere, so bytes measure the encoder as
+ * much as the page, and the two populations overlap inside that measure: the
+ * smallest real transition was 1.19x the loudest frame that is not one.
+ *
+ * On the pixels the same two populations are 5x apart, which is why this file
+ * exists. It is also the measure RC-F6 was written from: motion per frame as
+ * the mean change between consecutive frames.
+ *
+ * ffmpeg would do this in one line and is not available to a gate. The runner
+ * does not have it, `preflight-runner.mjs` deliberately takes it out of PATH,
+ * and `npm run check` has to pass in a clone that has never recorded anything.
+ * So the decoder is here: LZW, the frame rects, transparency and the three
+ * disposal methods, which is all a GIF written by ffmpeg uses.
+ */
+
+/**
+ * Walk the blocks and decode every frame onto its own canvas.
+ *
+ * Returns the logical screen size, and a frame per image descriptor with its
+ * delay in milliseconds and the composited picture as one byte of grey per
+ * pixel. Grey rather than RGB because every measure here is "how much of the
+ * picture changed", and this page is a dark surface with warm text on it: the
+ * luma carries the change and three channels would only triple the memory.
+ */
+export function decodeGif(buf) {
+  if (buf.length < 13 || buf.toString('latin1', 0, 3) !== 'GIF') {
+    throw new Error('not a GIF: the first three bytes are not the signature')
+  }
+  const width = buf.readUInt16LE(6)
+  const height = buf.readUInt16LE(8)
+  const flags = buf[10]
+  let at = 13
+  let global = null
+  if (flags & 0x80) {
+    const size = 1 << ((flags & 7) + 1)
+    global = buf.subarray(at, at + 3 * size)
+    at += 3 * size
+  }
+  const background = buf[11]
+
+  /* One canvas, drawn on in place, because a GIF frame is a patch over the one
+     before it. Each frame is copied out after it is composed. */
+  const canvas = new Uint8Array(width * height)
+  const transparentPixels = new Uint8Array(width * height)
+  if (global && background * 3 + 2 < global.length) {
+    canvas.fill(grey(global[background * 3], global[background * 3 + 1], global[background * 3 + 2]))
+  }
+
+  const frames = []
+  let delay = 0
+  let transparent = -1
+  let disposal = 0
+
+  while (at < buf.length) {
+    const block = buf[at]
+    if (block === 0x3b) break
+    if (block === 0x21) {
+      const label = buf[at + 1]
+      at += 2
+      if (label === 0xf9) {
+        /* Graphic control: the delay, the transparent index and what to do with
+           this frame once it has been shown. */
+        const size = buf[at]
+        const packed = buf[at + 1]
+        disposal = (packed >> 2) & 7
+        transparent = packed & 1 ? buf[at + 4] : -1
+        delay = buf.readUInt16LE(at + 2) * 10
+        at += size + 1
+      }
+      while (buf[at] !== 0) at += buf[at] + 1
+      at++
+      continue
+    }
+    if (block !== 0x2c) {
+      at++
+      continue
+    }
+
+    const left = buf.readUInt16LE(at + 1)
+    const top = buf.readUInt16LE(at + 3)
+    const w = buf.readUInt16LE(at + 5)
+    const h = buf.readUInt16LE(at + 7)
+    const packed = buf[at + 9]
+    at += 10
+    let palette = global
+    if (packed & 0x80) {
+      const size = 1 << ((packed & 7) + 1)
+      palette = buf.subarray(at, at + 3 * size)
+      at += 3 * size
+    }
+    const interlaced = (packed & 0x40) !== 0
+    const minCode = buf[at]
+    at++
+
+    /* The data sub-blocks, joined before decoding: a code can straddle the
+       boundary between two of them. */
+    const parts = []
+    while (buf[at] !== 0) {
+      const n = buf[at]
+      parts.push(buf.subarray(at + 1, at + 1 + n))
+      at += n + 1
+    }
+    at++
+    const indices = inflateLzw(Buffer.concat(parts), minCode, w * h)
+
+    const before = disposal === 3 ? canvas.slice() : null
+    const rows = interlaced ? deinterlace(h) : null
+    for (let y = 0; y < h; y++) {
+      const dy = top + (rows ? rows[y] : y)
+      if (dy >= height) continue
+      for (let x = 0; x < w; x++) {
+        const dx = left + x
+        if (dx >= width) continue
+        const index = indices[y * w + x]
+        const to = dy * width + dx
+        if (index === transparent) continue
+        canvas[to] = grey(palette[index * 3], palette[index * 3 + 1], palette[index * 3 + 2])
+        transparentPixels[to] = 0
+      }
+    }
+
+    frames.push({ delayMs: delay, grey: canvas.slice(), left, top, w, h, disposal })
+
+    if (disposal === 2) {
+      const bg = global ? grey(global[background * 3], global[background * 3 + 1], global[background * 3 + 2]) : 0
+      for (let y = top; y < Math.min(top + h, height); y++) {
+        canvas.fill(bg, y * width + left, y * width + Math.min(left + w, width))
+      }
+    } else if (disposal === 3 && before) {
+      canvas.set(before)
+    }
+  }
+
+  return { width, height, frames }
+}
+
+/**
+ * Motion per frame: the mean absolute change from the frame before it, and the
+ * largest change any single pixel took.
+ *
+ * The mean is the number RC-F6 was measured with and the one every threshold
+ * here is set against. The maximum is kept because it answers a different
+ * question cheaply: a frame that moves nothing by more than a few grey levels
+ * is noise however many pixels it touches, and that is what the encoder's
+ * dither does to a lossy screencast.
+ */
+export function motionOf(frames) {
+  const out = []
+  let at = 0
+  for (let i = 0; i < frames.length; i++) {
+    const f = frames[i]
+    if (i === 0) {
+      out.push({ at, delayMs: f.delayMs, mean: 0, max: 0, moved: 0 })
+      at += f.delayMs
+      continue
+    }
+    const a = frames[i - 1].grey
+    const b = f.grey
+    let sum = 0
+    let max = 0
+    let moved = 0
+    for (let p = 0; p < b.length; p++) {
+      const d = Math.abs(b[p] - a[p])
+      if (d === 0) continue
+      sum += d
+      moved++
+      if (d > max) max = d
+    }
+    out.push({
+      at,
+      delayMs: f.delayMs,
+      mean: sum / b.length,
+      max,
+      moved: moved / b.length,
+    })
+    at += f.delayMs
+  }
+  return out
+}
+
+const grey = (r, g, b) => Math.round(0.299 * r + 0.587 * g + 0.114 * b)
+
+/** Interlaced GIFs walk the rows in four passes. ffmpeg writes none, but a GIF
+    handed to this gate by hand might be one. */
+function deinterlace(h) {
+  const rows = new Array(h)
+  let i = 0
+  for (const [start, step] of [
+    [0, 8],
+    [4, 8],
+    [2, 4],
+    [1, 2],
+  ]) {
+    for (let y = start; y < h; y += step) rows[i++] = y
+  }
+  return rows
+}
+
+/**
+ * LZW, the variable width kind a GIF carries.
+ *
+ * Codes grow from `minCode + 1` bits up to 12, the clear code resets the table
+ * and the end code stops. The dictionary is kept as a prefix and a byte per
+ * code rather than as arrays, so a long run does not allocate a new array for
+ * every entry it extends.
+ */
+function inflateLzw(data, minCode, pixels) {
+  const clear = 1 << minCode
+  const end = clear + 1
+  const out = new Uint8Array(pixels)
+  const prefix = new Int32Array(4096)
+  const suffix = new Uint8Array(4096)
+  const first = new Uint8Array(4096)
+  const stack = new Uint8Array(4096)
+
+  let bits = minCode + 1
+  let next = end + 1
+  let mask = (1 << bits) - 1
+  let previous = -1
+  let written = 0
+  let bit = 0
+
+  for (let i = 0; i <= end; i++) {
+    prefix[i] = -1
+    suffix[i] = i
+    first[i] = i
+  }
+
+  const read = () => {
+    const byte = bit >> 3
+    if (byte + 2 >= data.length + 2) return end
+    const chunk = data[byte] | (data[byte + 1] << 8) | (data[byte + 2] << 16)
+    const code = (chunk >> (bit & 7)) & mask
+    bit += bits
+    return code
+  }
+
+  while (written < pixels) {
+    if ((bit >> 3) >= data.length) break
+    let code = read()
+    if (code === clear) {
+      bits = minCode + 1
+      mask = (1 << bits) - 1
+      next = end + 1
+      previous = -1
+      continue
+    }
+    if (code === end) break
+
+    let top = 0
+    let current = code
+    if (code >= next) {
+      if (previous === -1) break
+      stack[top++] = first[previous]
+      current = previous
+    }
+    while (current > end) {
+      stack[top++] = suffix[current]
+      current = prefix[current]
+    }
+    stack[top++] = suffix[current]
+    while (top > 0 && written < pixels) out[written++] = stack[--top]
+
+    if (previous !== -1 && next < 4096) {
+      prefix[next] = previous
+      suffix[next] = first[code >= next ? previous : code]
+      first[next] = first[previous]
+      next++
+      if ((next & mask) === 0 && bits < 12) {
+        bits++
+        mask = (1 << bits) - 1
+      }
+    }
+    previous = code
+  }
+
+  return out
+}

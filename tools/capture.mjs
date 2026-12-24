@@ -496,17 +496,24 @@ rmSync(WORK, { recursive: true, force: true })
  * What the machine was doing while this was filmed.
  *
  * `recordVideo` films in real time on top of `waitForTimeout` beats, so what
- * lands inside the loop window depends on how fast the machine paints. On
- * 2026-12-24 a film made with 5.02 GB free came out with three whole box
- * redraws in it where a comparison has two, and `check:loop` refused it, which
- * is the gate working. The committed film passes. Same code, same page.
+ * lands inside the loop window depends on how fast the machine paints, and a
+ * film is worth nothing as evidence without the state of the machine beside it.
  *
- * So the recording says what the machine was doing, and the next person to read
- * a film that drifted has the number rather than a guess. CPU busy is sampled
- * over a second the way `gamebait/tools/run.ts` samples it, because the other
- * figure this workspace has been calling load, `dwMemoryLoad`, is memory in use
- * and says nothing about the processor: measured minutes apart on this machine,
- * 64% memory against 84.4% CPU.
+ * This paragraph used to say that a film made on 2026-12-24 with 5.02 GB free
+ * came out with a third whole box redraw in it and that `check:loop` refusing
+ * it was the gate working. Neither half held. The auditor decoded both films
+ * that evening: the refused one has exactly two transitions, and re-encoding
+ * its own frames unchanged passes the same gate. The verdict was coming off the
+ * encoder, because `check:loop` read frame sizes and dithering a lossy
+ * screencast rewrites pixels everywhere. It decodes the GIF now, TLLOOP-F1 and
+ * TL5-2, and no film has yet been shown to drift under load.
+ *
+ * The stamp stays, because that is what let the question be settled at all, and
+ * the next person reading a film that does drift has the number rather than a
+ * guess. CPU busy is sampled over a second the way `gamebait/tools/run.ts`
+ * samples it, because the other figure this workspace has been calling load,
+ * `dwMemoryLoad`, is memory in use and says nothing about the processor:
+ * measured minutes apart on this machine, 64% memory against 84.4% CPU.
  */
 const machineLoad = async () => {
   const snap = () =>

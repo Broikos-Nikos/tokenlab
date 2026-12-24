@@ -92,10 +92,17 @@
 
     <header class="masthead">
       <span class="wordmark">tokenlab</span>
-      <p class="standfirst">
+      <!-- An h1, not a p. This page had none: its first heading was the h2 "The
+           measurement" further down, so a screen reader navigating by headings,
+           a crawler and a link preview all met a document whose outline starts
+           at the second level. Found on 2026-12-24. The class carries the size,
+           the weight, the margin and the line height, so nothing moves by a
+           pixel; what changes is that the sentence is now the page's heading
+           rather than a paragraph that looks like one. -->
+      <h1 class="standfirst">
         The same sentence, in Greek and in English. One of them costs
         <span class="ratio-inline" data-headline-ratio>more</span>.
-      </p>
+      </h1>
 
       <!--
         The correction, on the page rather than only in the README. A raw ratio

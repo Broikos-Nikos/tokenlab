@@ -310,6 +310,7 @@ nobody finds.
 |---|---|
 | `TOKENLAB_ONLY` | runs one section of `check:loading` alone. That is what makes a negative control possible: revert one fix, run only the section that covers it. |
 | `TOKENLAB_PAIR` | the corpus pair `npm run capture` films, by id. Defaults to the pinned `17`, which is the pair the README's numbers come from. |
+| `MINIMAL_CASES` | how many generated texts `check:minimal` puts through `segment`. Defaults to 50; the property run that found nothing to fix used 200. A seeded generator, so a failure replays. |
 | `PLAYWRIGHT_PATH` | a path to an existing Playwright install, for a machine that will not download a second browser. Tried before the local `node_modules`. |
 | `FFMPEG` | the ffmpeg `npm run capture` runs. Defaults to whatever PATH answers, and either way the program is checked before the browser starts rather than after the whole recording, which is `watch-it-think`'s WS-F6. |
 

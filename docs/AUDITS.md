@@ -5,7 +5,7 @@ Commit messages cite identifiers like `DE-F1`. This is what they refer to.
 Nine audit passes and the workspace sweeps. Each pass was run against one
 assigned perspective and nothing else.
 
-**141 findings, 113 closed, 28 open**, across the 9 perspectives that produced them and one method borrowed from outside.
+**143 findings, 115 closed, 28 open**, across the 9 perspectives that produced them and one method borrowed from outside.
 
 Held to the workspace queue this project is built from by
 `tools/check-audit-status.mjs`, which fails if a row here says anything the
@@ -212,7 +212,7 @@ those: chunkline drew 19 rules in the wrong place from the decoder statefulness
 this project had already named, and sweeping that class across the workspace is
 what asked whether anything here held the word "smallest".
 
-12 findings, 7 closed.
+11 findings, 6 closed.
 
 | id | severity | status | finding |
 |---|---|---|---|
@@ -230,6 +230,8 @@ what asked whether anything here held the word "smallest".
 
 ## Borrowed method, 2026-12-22: the word "smallest" was not held by anything
 
+1 finding, 1 closed.
+
 `segment` is documented as returning the smallest runs of tokens whose bytes form whole characters, and the fracture count this page leads with is the number of runs longer than one token. Nothing asserted the word "smallest". `check:segments` pins the fracture count per encoding against a table of 16 chosen strings, which catches any non-minimality those strings reach; `check:minimal` asserts the definition itself, over text nobody chose, by trying every shorter prefix of every multi-token run with a strict decoder.
 
 | id | severity | status | what |
@@ -241,3 +243,12 @@ No defect was found in `segment` itself. 200 generated texts, 63,911 characters,
 ### The generator was wrong before the code was
 
 The first run failed 50 of 200 cases, every one on `r50k_base` and at the last token, each a replacement character on a page whose whole job is showing what happened to your text. None was a bug. The generator ended with `slice(0, chars)`, which counts UTF-16 units, so it cut emoji in half and left an unpaired surrogate: not well-formed text, impossible from any document, and replacement bytes are the only honest answer a tokenizer can give for it. The two strings even printed identically in the failure message, because the difference was U+FFFD against a lone surrogate and a terminal draws neither.
+
+## Auditor, 2026-12-24: a page with no h1, and a clone nobody on Windows could build
+
+2 findings, 2 closed.
+
+| id | severity | status | what |
+|---|---|---|---|
+| `TLH-F1` | **medium** | fixed, tick 247 | The page had no `h1` at all. Its first heading was the `h2` "The measurement" far down the page, so a screen reader navigating by headings, a crawler and a link preview met a document whose outline starts at the second level. The standfirst was already the headline sentence and is the `h1` now; the class carries the size, the weight, the margin and the line height, so nothing moves by a pixel. The workspace gate could not see it: `check-headline` matched `data-headline` with a word boundary, and the hyphen in `data-headline-ratio` is one, so it had been reading the ratio span inside a paragraph as this page's headline and reporting four characters. |
+| `TLCRLF-F1` | **high** | fixed, tick 247 | `T1`. `check:measurement` regenerates `findings.json` and compares it with the committed one as text. A checkout with `core.autocrlf=true`, which is the default on Windows, turns the committed one into CRLF, so the comparison fails and names line after line as different while printing them identically, because the difference is a character nobody can see. Reproduced on a fresh clone: `npm run build` red, and the advice it prints, "Run npm run measure", is wrong. The runner is Linux so nothing ever went red. `.gitattributes` with `text=auto eol=lf` fixes it, and every text file in the index was already LF so no stored content changed. Ten of the sixteen public repositories had no `.gitattributes`; all ten have one now. |

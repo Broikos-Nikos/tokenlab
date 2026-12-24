@@ -16,6 +16,7 @@
  */
 
 import { mkdirSync, statSync, writeFileSync } from 'node:fs'
+import { cpus, freemem, totalmem } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
@@ -40,6 +41,37 @@ const SHOTS = [
 
 const server = process.env.TOKENLAB_URL ? await useShared(process.env.TOKENLAB_URL) : await serve()
 const browser = await chromium.launch()
+/**
+ * What the machine was doing when these were taken.
+ *
+ * A screenshot of a settled state should not care, and a screenshot taken while
+ * an animation is still running does. The film next door drifted under load on
+ * 2026-12-24 and nobody could tell from the file what the machine had been
+ * doing, so both recordings carry it now. CPU busy is sampled over a second,
+ * because `dwMemoryLoad`, the figure this workspace had been calling load, is
+ * memory in use and says nothing about the processor.
+ */
+const machineLoad = async () => {
+  const snap = () =>
+    cpus().reduce(
+      (a, c) => {
+        const t = c.times
+        a.idle += t.idle
+        a.total += t.user + t.nice + t.sys + t.idle + t.irq
+        return a
+      },
+      { idle: 0, total: 0 },
+    )
+  const a = snap()
+  await new Promise((r) => setTimeout(r, 1000))
+  const b = snap()
+  return {
+    cpuBusyPct: Math.round(1000 * (1 - (b.idle - a.idle) / (b.total - a.total))) / 10,
+    freeMemGB: Math.round((freemem() / 2 ** 30) * 100) / 100,
+    totalMemGB: Math.round((totalmem() / 2 ** 30) * 100) / 100,
+  }
+}
+
 const recorded = { made: new Date().toISOString().slice(0, 10), pair: PINNED_PAIR, shots: [] }
 let card = null
 
@@ -113,6 +145,7 @@ try {
       {
         why: "What was on screen when public/card.png was taken. The workspace gate tools/check-head.mjs holds this page's head to it: theme-color to the colour the browser composited, og:title to the title or the headline, and every number in the description to a number the page shows.",
         made: new Date().toISOString().slice(0, 10),
+        machine: await machineLoad(),
         viewport: { width: 1200, height: 630 },
         deviceScaleFactor: 1,
         bytes: statSync(resolve(root, 'public/card.png')).size,

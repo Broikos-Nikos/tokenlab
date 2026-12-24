@@ -62,6 +62,8 @@ interface Section {
   line: number
   stated?: { findings: number; closed: number; line: number }
   rows: { id: string; severity: string; status: string }[]
+  /** A backticked key is an audit pass. A named one is a piece of work. */
+  perspective?: boolean
 }
 
 const sections: Section[] = []
@@ -69,9 +71,17 @@ const lines = doc.split('\n')
 let current: Section | null = null
 
 for (const [i, line] of lines.entries()) {
-  const head = /^## `([A-Za-z0-9]+)`/.exec(line)
+  /*
+   * Any `## ` heading, not only a backticked key. The sections added since
+   * October are named for the work rather than for a perspective, "Borrowed
+   * method, 2026-12-22" and "Auditor, 2026-12-24", and this regex did not match
+   * them, so their rows were counted into the section above and that section's
+   * stated count had to be inflated to cover rows that were not beneath it.
+   * Found on 2026-12-24.
+   */
+  const head = /^## (?:`([A-Za-z0-9]+)`|(.+?))(?:,|$)/.exec(line)
   if (head) {
-    current = { key: head[1]!, line: i + 1, rows: [] }
+    current = { key: (head[1] ?? head[2])!, line: i + 1, rows: [], perspective: head[1] !== undefined }
     sections.push(current)
     continue
   }
@@ -80,9 +90,17 @@ for (const [i, line] of lines.entries()) {
     current.stated = { findings: Number(count[1]), closed: Number(count[2]), line: i + 1 }
     continue
   }
-  const row = /^\| `([A-Za-z0-9-]+)` \| (\w+) \| ([^|]+)\|/.exec(line)
+  /*
+   * The severity cell is `[^|]+` and not `\w+`. A severity this project
+   * considers serious is written `**high**`, and an asterisk is not a word
+   * character, so every row marked high or medium was invisible here: the two
+   * rows added on 24 December were skipped and the tables came out two short
+   * against a header that counted them. The same defect was in the workspace's
+   * own check-audit-status.mjs on the same day.
+   */
+  const row = /^\| `([A-Za-z0-9-]+)` \| ([^|]+) \| ([^|]+)\|/.exec(line)
   if (row && current) {
-    current.rows.push({ id: row[1]!, severity: row[2]!, status: row[3]!.trim() })
+    current.rows.push({ id: row[1]!, severity: row[2]!.trim().replace(/\*/g, ''), status: row[3]!.trim() })
   }
 }
 
@@ -137,7 +155,13 @@ if (!header) {
    * lie about the prefix or a tenth perspective. The other three lists in this
    * workspace key it `self`, and now so does this one.
    */
-  const passes = sections.filter((s) => s.key !== 'self').length
+  /*
+   * A perspective is an audit pass, which is what a backticked key marks. The
+   * sections named for the work, "Borrowed method" and "Auditor", are not
+   * perspectives and counting them as such would make the README claim eleven
+   * agents audited this project when nine did.
+   */
+  const passes = sections.filter((s) => s.perspective && s.key !== 'self').length
   if (Number(perspectives) !== passes) {
     fail(`the header claims ${perspectives} perspectives and the file carries ${passes} of them`)
   }

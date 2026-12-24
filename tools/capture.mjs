@@ -36,6 +36,7 @@
 
 import { execFileSync } from 'node:child_process'
 import { existsSync, mkdirSync, readdirSync, rmSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { cpus, freemem, totalmem } from 'node:os'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { serve, useShared } from './serve.mjs'
@@ -491,10 +492,50 @@ console.log(`redraws at ${marks.map((m) => m.toFixed(2)).join(', ')}s in the foo
 renameSync(webm, resolve(root, 'docs/shatter.webm'))
 rmSync(WORK, { recursive: true, force: true })
 
+/**
+ * What the machine was doing while this was filmed.
+ *
+ * `recordVideo` films in real time on top of `waitForTimeout` beats, so what
+ * lands inside the loop window depends on how fast the machine paints. On
+ * 2026-12-24 a film made with 5.02 GB free came out with three whole box
+ * redraws in it where a comparison has two, and `check:loop` refused it, which
+ * is the gate working. The committed film passes. Same code, same page.
+ *
+ * So the recording says what the machine was doing, and the next person to read
+ * a film that drifted has the number rather than a guess. CPU busy is sampled
+ * over a second the way `gamebait/tools/run.ts` samples it, because the other
+ * figure this workspace has been calling load, `dwMemoryLoad`, is memory in use
+ * and says nothing about the processor: measured minutes apart on this machine,
+ * 64% memory against 84.4% CPU.
+ */
+const machineLoad = async () => {
+  const snap = () =>
+    cpus().reduce(
+      (a, c) => {
+        const t = c.times
+        a.idle += t.idle
+        a.total += t.user + t.nice + t.sys + t.idle + t.irq
+        return a
+      },
+      { idle: 0, total: 0 },
+    )
+  const a = snap()
+  await new Promise((r) => setTimeout(r, 1000))
+  const b = snap()
+  return {
+    cpuBusyPct: Math.round(1000 * (1 - (b.idle - a.idle) / (b.total - a.total))) / 10,
+    freeMemGB: Math.round((freemem() / 2 ** 30) * 100) / 100,
+    totalMemGB: Math.round((totalmem() / 2 ** 30) * 100) / 100,
+  }
+}
+const machine = await machineLoad()
+console.log(`filmed with the machine ${machine.cpuBusyPct}% busy and ${machine.freeMemGB} GB free`)
+
 writeFileSync(
   resolve(root, 'docs/capture.json'),
   JSON.stringify({
     recorded: new Date().toISOString().slice(0, 10),
+    machine,
     ffmpeg: FFMPEG.version,
     pair: PAIR,
     opensOn: FINAL_ENCODING,

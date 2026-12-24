@@ -5,7 +5,7 @@ Commit messages cite identifiers like `DE-F1`. This is what they refer to.
 Nine audit passes and the workspace sweeps. Each pass was run against one
 assigned perspective and nothing else.
 
-**143 findings, 115 closed, 28 open**, across the 9 perspectives that produced them and one method borrowed from outside.
+**144 findings, 116 closed, 28 open**, across the 9 perspectives that produced them and one method borrowed from outside.
 
 Held to the workspace queue this project is built from by
 `tools/check-audit-status.mjs`, which fails if a row here says anything the
@@ -252,3 +252,11 @@ The first run failed 50 of 200 cases, every one on `r50k_base` and at the last t
 |---|---|---|---|
 | `TLH-F1` | **medium** | fixed, tick 247 | The page had no `h1` at all. Its first heading was the `h2` "The measurement" far down the page, so a screen reader navigating by headings, a crawler and a link preview met a document whose outline starts at the second level. The standfirst was already the headline sentence and is the `h1` now; the class carries the size, the weight, the margin and the line height, so nothing moves by a pixel. The workspace gate could not see it: `check-headline` matched `data-headline` with a word boundary, and the hyphen in `data-headline-ratio` is one, so it had been reading the ratio span inside a paragraph as this page's headline and reporting four characters. |
 | `TLCRLF-F1` | **high** | fixed, tick 247 | `T1`. `check:measurement` regenerates `findings.json` and compares it with the committed one as text. A checkout with `core.autocrlf=true`, which is the default on Windows, turns the committed one into CRLF, so the comparison fails and names line after line as different while printing them identically, because the difference is a character nobody can see. Reproduced on a fresh clone: `npm run build` red, and the advice it prints, "Run npm run measure", is wrong. The runner is Linux so nothing ever went red. `.gitattributes` with `text=auto eol=lf` fixes it, and every text file in the index was already LF so no stored content changed. Ten of the sixteen public repositories had no `.gitattributes`; all ten have one now. |
+
+## Debug pass, 2026-12-24: the loop gate decided on encoder noise
+
+1 finding, 1 closed.
+
+| id | severity | status | what |
+|---|---|---|---|
+| `TLLOOP-F1` | **medium** | fixed, tick 248 | `check:loop` refused a good film, and would have passed the same film on a different evening. It called a redraw any frame at or above 60 percent of the largest frame in the file and demanded exactly two clusters of them. Two films of this page, this code and these beats, twenty minutes apart: the committed one has its shatter at 83 percent and its loudest other frame at 59, green; the 20:05 one has its shatter at 73 and its loudest other at 62, red. The frames in between are not a transition. Every beat of this loop opens with the token chips arriving, `tok-in` at 340 ms a chip on a stagger of up to 520 ms, so a state draws itself over about 0.86 s and the file carries a continuous ramp of frame sizes rather than two spikes in a flat field: the bar sat inside the ramp, one point above it in one film and two points below it in the next. Nothing else in the file separates them either, measured on both: the GIF's own changed region is the whole frame in 55 of 57 frames, because dithering a lossy screencast moves pixels everywhere. The two largest changes are the transitions now, a smaller one is printed as a note, and every rule a reader can feel is untouched. Proved by building three bad films out of the same footage: one way, refused for having one redraw; the page's own heal inside the cut, which is what drift actually produces, refused for an opening beat of 0.33 s; and a frozen tail, refused for 2.25 s with nothing moving. Both real films pass. |

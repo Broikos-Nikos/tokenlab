@@ -29,8 +29,10 @@
  *
  * Five assertions:
  *
- *   two redraws, not one, so the loop goes there and back and is a comparison
- *     rather than a one way animation with an ending
+ *   two changes large enough to be the transitions, so the loop goes there and
+ *     back and is a comparison rather than a one way animation with an ending.
+ *     The two largest in the file are the two clicks; a smaller one is a state
+ *     drawing itself in, which every beat of this loop opens with
  *   three beats, each long enough to read and none of them a held photograph
  *   a total short enough that a reader who gives it ten seconds sees it twice
  *   the two calm beats together are a real share of the loop, which is the half
@@ -148,12 +150,40 @@ for (const f of rest) {
   }
 }
 
-if (clusters.length !== 2) {
+/**
+ * The two transitions are the two largest changes in the file, and a third
+ * cluster is reported rather than refused.
+ *
+ * This used to demand exactly two clusters over the bar, and on 2026-12-24 that
+ * rule refused a good film. Both of these are this page, this code and these
+ * beats, filmed twenty minutes apart:
+ *
+ *   committed  shatter 83 percent of the peak, loudest other frame 59, green
+ *   new        shatter 73 percent of the peak, loudest other frame 62, red
+ *
+ * The frames in between are not a transition. Every beat of this loop opens
+ * with the token chips arriving: `tok-in` is 340 ms a chip on a stagger of up
+ * to 520 ms, so a state draws itself over about 0.86 s and the file carries a
+ * continuous ramp of frame sizes rather than two spikes in a flat field. The
+ * bar sat inside that ramp, one point above it in one film and two points below
+ * it in the next, so the verdict came off the encoder rather than off the loop.
+ * The ramp cannot be thresholded away either: measured on both films, the GIF's
+ * own changed region is the whole frame in 55 of 57 frames, because dithering a
+ * lossy screencast moves pixels everywhere, so frame size is the only signal
+ * the file has and the two populations overlap inside it.
+ *
+ * What a reader actually needs is below, and none of it needs the count: three
+ * beats long enough to read, no held photograph, a length they see twice, and
+ * the same state at both ends. An extra transition breaks those rules on its
+ * own. The one that drift produces is the page's own heal landing inside the
+ * cut, and it lands near the start of the window, which `the calm state it
+ * opens on` then reports as a beat of two tenths of a second.
+ */
+const ranked = [...clusters].sort((a, b) => b.bytes - a.bytes)
+if (ranked.length < 2) {
   fail(
-    `the loop has ${clusters.length} whole box redraw${clusters.length === 1 ? '' : 's'} and a comparison has two`,
-    clusters.length < 2
-      ? 'One redraw is a one way animation: it shows the repair and stops, or the damage and stops.'
-      : `at ${clusters.map((c) => `${(c.at / 1000).toFixed(2)}s`).join(', ')}. More than two and the loop never holds a state long enough to be one.`,
+    `the loop has ${ranked.length} whole box redraw${ranked.length === 1 ? '' : 's'} and a comparison has two`,
+    'One redraw is a one way animation: it shows the repair and stops, or the damage and stops.',
   )
   console.error(
     `      it is ${(total / 1000).toFixed(2)}s long and its longest motionless stretch is ` +
@@ -163,10 +193,23 @@ if (clusters.length !== 2) {
   process.exit(1)
 }
 
+const [there, back] = [ranked[0], ranked[1]].sort((a, b) => a.at - b.at)
+/* Two frames of one redraw, not two redraws. The clustering already merges
+   anything inside 300 ms; this is the wider version of the same mistake, and
+   the second version of this gate made it: it picked two frames of the same
+   heal and called a 2.48 second film a loop. */
+if (back.at - there.at < 900) {
+  fail(
+    `the two largest changes are ${((back.at - there.at) / 1000).toFixed(2)}s apart`,
+    'That is one redraw read as two, and a loop with one transition in it is an animation with an ending.',
+  )
+}
+const extra = clusters.filter((c) => c !== there && c !== back)
+
 const beats = [
-  { name: 'the calm state it opens on', ms: clusters[0].at },
-  { name: 'the red wall in the middle', ms: clusters[1].at - clusters[0].at },
-  { name: 'the calm state it closes on', ms: total - clusters[1].at },
+  { name: 'the calm state it opens on', ms: there.at },
+  { name: 'the red wall in the middle', ms: back.at - there.at },
+  { name: 'the calm state it closes on', ms: total - back.at },
 ]
 
 for (const b of beats) {
@@ -240,4 +283,10 @@ console.log(
     .map((b) => `${(b.ms / 1000).toFixed(2)}s`)
     .join(' then ')}, and ${(100 * calmShare).toFixed(0)} percent of it is the state this page argues for`,
 )
+if (extra.length > 0) {
+  console.log(
+    `  note    ${extra.length} smaller change${extra.length === 1 ? '' : 's'} over the bar as well, at ` +
+      `${extra.map((c) => `${(c.at / 1000).toFixed(2)}s`).join(', ')}: each state draws itself in, and that is the ramp.`,
+  )
+}
 console.log('loop: the picture is a comparison, both states hold long enough to read, and the cycle has no seam')

@@ -145,6 +145,18 @@ const INVISIBLE_PIXELS = 30
  */
 const HELD_MS = 2500
 
+/**
+ * How long a beat may be, and how short.
+ *
+ * Named rather than written twice, because the alarm bound printed at the end of
+ * a green run is `BEAT_MAX` minus the settle this film measures, and TL9-1 is
+ * what happens when a number like that is prose: the refusal note claimed the
+ * bound moves on its own if `BEATS` or `settle()` change, and nothing was
+ * printing it, so it moved only if somebody re-typed it.
+ */
+const BEAT_MAX = 2500
+const BEAT_MIN = 900
+
 const { frames, width, height } = decodeGif(readFileSync(file))
 if (frames.length < 8) {
   fail(`${frames.length} frames in ${file}, which is not a loop this gate can read`)
@@ -294,13 +306,13 @@ for (const end of ends) {
 }
 
 for (const b of beats) {
-  if (b.ms < 900) {
+  if (b.ms < BEAT_MIN) {
     fail(
       `${b.name} lasts ${(b.ms / 1000).toFixed(2)}s`,
       'Under nine tenths of a second a state is a flicker. The recruiter pass measured the old one at 0.67s and could not tell you what it had seen.',
     )
   }
-  if (b.ms > 2500) {
+  if (b.ms > BEAT_MAX) {
     fail(
       `${b.name} lasts ${(b.ms / 1000).toFixed(2)}s`,
       'Past two and a half seconds a held state reads as a frozen picture, which is what 30 percent of the old loop was.',
@@ -375,5 +387,29 @@ console.log(
 console.log(
   `  ok      the red wall is the middle beat, ${beats[1].warm} warm pixels against ${beats[0].warm} and ${beats[2].warm}, ` +
     'and both ends of the loop are the calm state',
+)
+/**
+ * How much of the red wall is a frozen picture, and how much it could be.
+ *
+ * The alarm has no shorter held line than the calm state, and the reason is this
+ * pair of numbers rather than a judgement: the red wall cannot outlast
+ * `BEAT_MAX`, and the page is not still for the first part of it, so the most a
+ * legal red wall can be frozen for is `BEAT_MAX` minus however long it takes the
+ * chips to land and the counter to stop. RC-F6, which is the complaint a shorter
+ * line would be for, measured 1.49 s.
+ *
+ * Printed on a green run because the refusal is written down in
+ * `docs/AUDITS.md`, and a refusal that rests on a measurement has to be able to
+ * stop resting on it. If a longer hold or a quicker settle widens the band, this
+ * line says so on the next run, which is TL9-1.
+ */
+const afterShatter = motion.filter((f) => f.at >= clusters[0].at && f.at < clusters[1].at)
+const lastMoving = [...afterShatter].reverse().find((f) => f.over >= INVISIBLE_PIXELS)
+const settleMs = lastMoving ? lastMoving.at + lastMoving.delayMs - clusters[0].at : 0
+const frozenRed = beats[1].ms - settleMs
+console.log(
+  `  ok      the red wall settles for ${(settleMs / 1000).toFixed(2)}s and is frozen for ` +
+    `${(frozenRed / 1000).toFixed(2)}s, where a beat of ${(BEAT_MAX / 1000).toFixed(2)}s leaves room for ` +
+    `${((BEAT_MAX - settleMs) / 1000).toFixed(2)}s of it`,
 )
 console.log('loop: the picture is a comparison, both states hold long enough to read, and the cycle has no seam')

@@ -5,7 +5,7 @@ Commit messages cite identifiers like `DE-F1`. This is what they refer to.
 Nine audit passes and the workspace sweeps. Each pass was run against one
 assigned perspective and nothing else.
 
-**156 findings, 127 closed, 29 open**, across the 9 perspectives that produced them and one method borrowed from outside.
+**157 findings, 128 closed, 29 open**, across the 9 perspectives that produced them and one method borrowed from outside.
 
 Held to the workspace queue this project is built from by
 `tools/check-audit-status.mjs`, which fails if a row here says anything the
@@ -306,6 +306,14 @@ With `TL7-1` in place, what those numbers were protecting is checked directly: R
 
 What a second line could still catch is a red wall that is frozen for most of a legal beat, and the room for that is small enough to measure. The red wall cannot outlast the beat ceiling of 2.5 s, and the page is not still for the first part of it: after the shatter, 11 frames carry visible change, 1.00 s on the film in the README, while the chips land and the counter runs. So the longest frozen red wall this loop can legally hold is the ceiling minus that settle, **1.50 s**, against RC-F6's 1.49 s. A 1.45 s line would refuse a band five hundredths of a second wide. The film in the README holds its red wall frozen for 1.00 s.
 
-Both halves of that bound are measured and neither is a constant in a file, so it moves on its own if `BEATS`, `settle()` or the entrance animation change: a longer hold or a quicker settle widens the band, and the day it is worth a rule, the rule will have a number behind it. The auditor measured the same bound at 1.58 s from a settle of 0.92 s, the difference being whether the frame that finishes the settle is counted inside it.
+Those two figures are not typed here from a one off measurement: `check:loop` prints them on every green run, as the settle it measures in the file in front of it and the beat ceiling minus that settle. `TL9-1` is why. The sentence that stood here said the bound moves on its own if `BEATS`, `settle()` or the entrance animation change, and nothing was printing it, so it moved only if somebody came back and re-typed it. A longer hold or a quicker settle now widens the band in the gate's own output, and the day the band is wide enough to be worth a rule, the rule will have a number behind it. The auditor measured the same bound at 1.58 s from a settle of 0.92 s, the difference being whether the frame that finishes the settle is counted inside it.
 
 If the alarm ever needs a shorter line than the calm state, the evidence for it has to be about readers, and neither of us has that.
+
+## Auditor round nine, 2026-12-24: a bound written in prose does not move
+
+1 finding, 1 closed.
+
+| id | severity | status | what |
+|---|---|---|---|
+| `TL9-1` | low | fixed, tick 254 | The refusal under round seven said its bound moves on its own if `BEATS`, `settle()` or the entrance animation change, and nothing moved it. The 1.50 s and the 1.00 s were typed into this file from one evening's measurement, and the 2.5 s they are derived from is a literal in `check-loop.mjs`, so the sentence was false in the way that matters: no run would have shown the band widening. `check:loop` prints both figures on every green run now, the settle it measures in the film in front of it and the beat ceiling minus that settle, and the ceiling is a named constant the message reads. Proved by running the same film against a ceiling of 2.00 s, where the printed room for a frozen red wall falls from 1.50 s to 1.00 s. |

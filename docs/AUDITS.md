@@ -5,7 +5,7 @@ Commit messages cite identifiers like `DE-F1`. This is what they refer to.
 Nine audit passes and the workspace sweeps. Each pass was run against one
 assigned perspective and nothing else.
 
-**157 findings, 128 closed, 29 open**, across the 9 perspectives that produced them and one method borrowed from outside.
+**158 findings, 129 closed, 29 open**, across the 9 perspectives that produced them and one method borrowed from outside.
 
 Held to the workspace queue this project is built from by
 `tools/check-audit-status.mjs`, which fails if a row here says anything the
@@ -212,7 +212,7 @@ those: chunkline drew 19 rules in the wrong place from the decoder statefulness
 this project had already named, and sweeping that class across the workspace is
 what asked whether anything here held the word "smallest".
 
-11 findings, 6 closed.
+12 findings, 7 closed.
 
 | id | severity | status | finding |
 |---|---|---|---|
@@ -227,6 +227,7 @@ what asked whether anything here held the word "smallest".
 | `TFOR-F1` | low | open | Whether a fractured token chip survives forced colours has not been measured |
 | `TPRE-F1` | low | fixed, tick 165 | npm run verify started a server and handed the same missing browser to every gate in turn |
 | `TFF-F1` | low | fixed, tick 226 | npm run capture resolves ffmpeg off PATH and asks for it only after the browser has launched |
+| `TLSW-F1` | low | fixed, tick 256 | The recorder's memory floor was a switch named nowhere a reader looks. `CAPTURE_FREE_GB` went into `tools/capture.mjs` at tick 253 and was documented only inside the file that reads it, which is the class `TFF-F1` closed for `FFMPEG`. It shipped undocumented in two pushes, because preflight runs this project's gates and the switch gate lives in the workspace. The table now carries it with its default and why the floor is 0.6 above the owner's 5 GB, and the heading that said four over a table of five says six. Control: `check-switches` named this project and only this project before the edit. |
 
 ## Borrowed method, 2026-12-22: the word "smallest" was not held by anything
 

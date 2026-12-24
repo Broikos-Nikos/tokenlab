@@ -299,9 +299,9 @@ and it does that through **python** with `fontTools` installed (`pip install
 fonttools`), because the authority on what a font claims is the font rather
 than the prose next to it.
 
-### The four switches
+### The six switches
 
-Four environment variables change what these tools do. They were documented
+Six environment variables change what these tools do. They were documented
 only inside the files that read them, which is `watch-it-think`'s WM2-F10 in this
 repository: a switch armed by a string that exists nowhere else is a switch
 nobody finds.
@@ -313,6 +313,7 @@ nobody finds.
 | `MINIMAL_CASES` | how many generated texts `check:minimal` puts through `segment`. Defaults to 50; the property run that found nothing to fix used 200. A seeded generator, so a failure replays. |
 | `PLAYWRIGHT_PATH` | a path to an existing Playwright install, for a machine that will not download a second browser. Tried before the local `node_modules`. |
 | `FFMPEG` | the ffmpeg `npm run capture` runs. Defaults to whatever PATH answers, and either way the program is checked before the browser starts rather than after the whole recording, which is `watch-it-think`'s WS-F6. |
+| `CAPTURE_FREE_GB` | the free memory `npm run capture` refuses to film below, in GB. Defaults to 5.6, which is the owner's 5 GB floor plus the 0.5 to 0.6 the recording itself takes: the gate used to read the machine before the run and so filmed at 4.65 free. Lower it only to reproduce a refusal. |
 
 `TOKENLAB_URL` and `CAPTURE_FAIL_AT` are not in that table on purpose: nobody
 sets them by hand. `npm run verify` sets the first to hand one preview server to

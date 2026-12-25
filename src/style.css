@@ -1032,16 +1032,19 @@ footer code {
 /*
  * TSRC-F1 and TTAP-F1. The two links at the foot of the page.
  *
- * Inline, an anchor is as tall as its text and no more. Measuring the page
- * after the repository link went in found the older one under the rule as
- * well: the notices link is 259.1 by 17 at 1280, which is the width where it
- * fits on one line. At 390 and 360 it wraps to two lines and its box passes by
- * accident, which is the clearest sign the rule was never applied to it.
+ * Inline, an anchor is as tall as its text and no more, and measuring the page
+ * after the repository link went in found the older one under the rule as well.
+ * The notices link is one line of 17 at 1280 and two lines of 17 at 390 and 360,
+ * so it is under 24 at every width. The sweep that missed it read the rectangle
+ * around both lines, 35.59, and called that a pass: a wrapped inline link is
+ * measured line by line.
  *
- * So this is `footer a` rather than `.repo a`: both links, every width. The
- * padding makes the target and inline-block makes the padding count. The
- * repository link measures 236.58 by 17 bare and 236.58 by 28.19 padded, at
- * 1280, 390 and 360. Each link has its own paragraph, so nothing else moves.
+ * So this is `footer a`, both links, and it is padding on an inline box rather
+ * than inline-block. Inline-block was measured reflowing the sentence the
+ * notices link sits inside: its line moved from 31.59 to 36.4 at 1280 and it
+ * jumped to a new line at 390 and 360. With padding, each notices line is 26.59,
+ * the repository link is 236.58 by 17 inline and 236.58 by 26.59 padded, and
+ * stripping the rule inside the page moves 0 of 7, 11 and 11 footer lines.
  */
 footer a {
   /* inline, not inline-block: BH3-A2 on semcache measured inline-block

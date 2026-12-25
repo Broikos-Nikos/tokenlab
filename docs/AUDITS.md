@@ -5,7 +5,7 @@ Commit messages cite identifiers like `DE-F1`. This is what they refer to.
 Nine audit passes and the workspace sweeps. Each pass was run against one
 assigned perspective and nothing else.
 
-**159 findings, 129 closed, 30 open**, across the 9 perspectives that produced them and one method borrowed from outside.
+**160 findings, 131 closed, 29 open**, across the 9 perspectives that produced them and one method borrowed from outside.
 
 Held to the workspace queue this project is built from by
 `tools/check-audit-status.mjs`, which fails if a row here says anything the
@@ -212,7 +212,7 @@ those: chunkline drew 19 rules in the wrong place from the decoder statefulness
 this project had already named, and sweeping that class across the workspace is
 what asked whether anything here held the word "smallest".
 
-13 findings, 7 closed.
+14 findings, 9 closed.
 
 | id | severity | status | finding |
 |---|---|---|---|
@@ -228,7 +228,8 @@ what asked whether anything here held the word "smallest".
 | `TPRE-F1` | low | fixed, tick 165 | npm run verify started a server and handed the same missing browser to every gate in turn |
 | `TFF-F1` | low | fixed, tick 226 | npm run capture resolves ffmpeg off PATH and asks for it only after the browser has launched |
 | `TLSW-F1` | low | fixed, tick 256 | The recorder's memory floor was a switch named nowhere a reader looks. `CAPTURE_FREE_GB` went into `tools/capture.mjs` at tick 253 and was documented only inside the file that reads it, which is the class `TFF-F1` closed for `FFMPEG`. It shipped undocumented in two pushes, because preflight runs this project's gates and the switch gate lives in the workspace. The table now carries it with its default and why the floor is 0.6 above the owner's 5 GB, and the heading that said four over a table of five says six. Control: `check-switches` named this project and only this project before the edit. |
-| `TSRC-F1` | medium | open | The live page has no link to the repository it is about. Measured on all sixteen live pages at tick 258, after the auditor corrected an eleven that was the number of published audit lists rather than of live pages: five have no link to the repository, and four of those five carry no anchor at all. agentscope, chunkline, evalkit and watch-it-think have none; tokenlab has one anchor and it is not to GitHub. A visitor who arrives from a card or a search result cannot reach the code the page is an argument about. |
+| `TSRC-F1` | medium | fixed, tick 269 | The live page has no link to the repository it is about. Measured on all sixteen live pages at tick 258, after the auditor corrected an eleven that was the number of published audit lists rather than of live pages: five have no link to the repository, and four of those five carry no anchor at all. agentscope, chunkline, evalkit and watch-it-think have none; tokenlab has one anchor and it is not to GitHub. A visitor who arrives from a card or a search result cannot reach the code the page is an argument about. Fixed tick 269: the link is written into index.html rather than by the script, because this page has no script that touches the footer at all and a reader without JavaScript needs the link most. Measured at 1280, 390 and 360, the same at all three: the anchor is 236.58 by 17 inline and 236.58 by 26.59 with 0.3rem of vertical padding, which is what carries it over the 24 by 24 of WCAG 2.5.8 AA. Inline and not inline-block, which is semcache's BH3-A2: with the rule stripped inside the page every line of the footer sits exactly where it sits with it, 0 of 7, 11 and 11 moved, and the footer is the same height either way. Held by `tools/check-repo-link.mjs` from tick 269, which reads every project page and refuses one whose own repository is not linked in text a reader can see. It was proved by deletion before it was believed: with the anchor gone it names the page, with the anchor inside an HTML comment it names it again, with the anchor emptied of text it says so, and with the page as it ships all seventeen pass. |
+| `TTAP-F1` | medium | fixed, tick 269 | The notices link at the foot of the page is under the tap target rule, and the sweep that should have caught it measured the wrong box. Found at tick 269 while measuring the repository link that closed `TSRC-F1`. Inline, the link is one line of 17 at 1280 and two lines of 17 at 390 and 360, so it is under the 24 by 24 of WCAG 2.5.8 AA at all three widths. The earlier sweep read `getBoundingClientRect`, which at 390 and 360 returns the union of the two lines, 35.59, and called it a pass: a wrapped inline link is measured line by line, not by the rectangle around them. Fixed with 0.3rem of vertical padding on `footer a`, which makes each line 26.59 and moves no text, rather than inline-block, which the auditor measured reflowing the sentence the link sits in. The page now reports 11 controls and none under 24 at all three widths. |
 
 ## Borrowed method, 2026-12-22: the word "smallest" was not held by anything
 

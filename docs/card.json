@@ -1,16 +1,21 @@
 {
   "why": "What was on screen when public/card.png was taken. The workspace gate tools/check-head.mjs holds this page's head to it: theme-color to the colour the browser composited, og:title to the title or the headline, and every number in the description to a number the page shows.",
-  "made": "2026-10-12",
+  "made": "2026-12-29",
+  "machine": {
+    "cpuBusyPct": 47.5,
+    "freeMemGB": 5.53,
+    "totalMemGB": 15.89
+  },
   "viewport": {
     "width": 1200,
     "height": 630
   },
   "deviceScaleFactor": 1,
-  "bytes": 546452,
+  "bytes": 550721,
   "seen": {
     "title": "tokenlab, what Greek costs a tokenizer",
     "background": "#080604",
-    "headline": "",
+    "headline": "The same sentence, in Greek and in English. One of them costs 4.68x as much.",
     "numbers": [
       "0.140",
       "0.15",

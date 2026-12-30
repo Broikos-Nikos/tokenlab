@@ -118,8 +118,27 @@ try {
        * wrong number in their own description, found at tick 229.
        */
       card = await page.evaluate(() => {
-        const rgb = getComputedStyle(document.body).backgroundColor
-        const hex = rgb.match(/\d+/g)?.slice(0, 3).map((n) => Number(n).toString(16).padStart(2, '0')).join('') ?? ''
+        /* WCOL-F1, the same reader as every card recorder in the workspace: alpha 0 is
+           no paint, so the body hands the question to the root, and only a fully opaque
+           rgb() or rgba() becomes hex. Anything else is recorded verbatim and fails
+           tools/check-head.mjs rather than agreeing with a theme-color by accident. */
+        const alphaOf = (v) => {
+          if (v === 'transparent') return 0
+          const cut = v.lastIndexOf('/')
+          if (cut !== -1) return Number(v.slice(cut + 1).replace(/[^\d.]/g, ''))
+          const n = v.match(/[\d.]+/g) ?? []
+          return /^rgba\(/.test(v) && n.length === 4 ? Number(n[3]) : 1
+        }
+        const painted = (el) => {
+          const v = getComputedStyle(el).backgroundColor
+          return alphaOf(v) === 0 ? null : v
+        }
+        const rgb = painted(document.body) ?? painted(document.documentElement) ?? 'transparent'
+        const parts = /^rgba?\(/.test(rgb) ? (rgb.match(/[\d.]+/g) ?? []) : []
+        const opaque = alphaOf(rgb) === 1 && (parts.length === 3 || parts.length === 4)
+        const hex = opaque
+          ? parts.slice(0, 3).map((n) => Math.round(Number(n)).toString(16).padStart(2, '0')).join('')
+          : ''
         return {
           title: document.title,
           background: hex ? `#${hex}` : rgb,
